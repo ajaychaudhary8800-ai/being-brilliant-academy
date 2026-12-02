@@ -562,6 +562,45 @@ test("real PostgreSQL completes the full client onboarding dry run to READY / 10
     const forbiddenImport = await request(port, teacherImportPath, forbiddenTeacherToken, { method: "POST", body: { rows: [teacherRow(4)] } });
     assert.equal(forbiddenImport.status, 403);
     console.log("V5_SCHOOL_TEACHER_IMPORT_HTTP_POSTGRES=PASS");
+
+    // Preserve the existing active-user and active-student accounting.
+    // Only this synthetic tenant's plan/settings are modified for the test.
+    const activeUsers = await systemPrisma.user.count({ where: { organizationId, isActive: true } });
+    const activeStudents = await systemPrisma.studentProfile.count({ where: { organizationId, status: "ACTIVE" } });
+    const currentOrg = await systemPrisma.organization.findUniqueOrThrow({ where: { id: organizationId! }, select: { settings: true } });
+    const currentSettings = (currentOrg.settings && typeof currentOrg.settings === "object" && !Array.isArray(currentOrg.settings) ? currentOrg.settings : {}) as Record<string, any>;
+    await systemPrisma.organization.update({ where: { id: organizationId! }, data: { settings: { ...currentSettings, commercialEntitlements: { enforce: true } } } });
+    await systemPrisma.saaSPlan.update({ where: { code: planCode }, data: { limits: { branches: 2, users: activeUsers + 1, students: activeStudents } } });
+    const overStudent = {
+      admissionNo: "QUOTA-" + suffix, rollNo: "99", name: "Synthetic Capacity Student",
+      gender: "OTHER", dateOfBirth: "2015-01-01", fatherName: "Synthetic Parent", motherName: "Synthetic Parent",
+      parentMobile: "9999999999", email: "quota-student-" + suffix + "@example.test", password: crypto.randomUUID(),
+      address: "Synthetic address", branchId: secondBranch.id, batchId: destinationBatch.id,
+      academicSession: schoolSession.name, admissionDate: tomorrow,
+    };
+    const deniedStudent = await request(port, "/api/v1/admin/students", schoolAdminToken, { method: "POST", body: overStudent });
+    assert.equal(deniedStudent.status, 409, JSON.stringify(deniedStudent.body));
+    assert.equal(deniedStudent.body.error.code, "PLAN_LIMIT_REACHED");
+    const deniedStudentImport = await request(port, "/api/v1/admin/students/import", schoolAdminToken, { method: "POST", body: { rows: [overStudent] } });
+    assert.equal(deniedStudentImport.status, 207);
+    assert.equal(deniedStudentImport.body.data.createdCount, 0);
+    assert.equal(deniedStudentImport.body.data.errors[0].message, "Your subscription plan capacity has been reached");
+    assert.equal(await systemPrisma.user.count({ where: { organizationId, email: overStudent.email } }), 0);
+    const contenders = [teacherRow(10), teacherRow(11, secondBranch.id)];
+    const competing = await Promise.all(contenders.map(row => request(port, "/api/v1/admin/teachers", schoolAdminToken, { method: "POST", body: row })));
+    assert.deepEqual(competing.map(row => row.status).sort(), [201, 409]);
+    assert.equal(competing.find(row => row.status === 409)?.body.error.code, "PLAN_LIMIT_REACHED");
+    assert.equal(await systemPrisma.user.count({ where: { organizationId, isActive: true } }), activeUsers + 1);
+    const blockedTeacher = teacherRow(12);
+    const inactiveTeacher = { ...teacherRow(13), isActive: false };
+    const atLimit = await request(port, teacherImportPath, schoolAdminToken, { method: "POST", body: { rows: [blockedTeacher, inactiveTeacher] } });
+    assert.equal(atLimit.status, 207);
+    assert.equal(atLimit.body.data.createdCount, 1);
+    assert.equal(atLimit.body.data.errors[0].message, "Your subscription plan capacity has been reached");
+    assert.equal(await systemPrisma.user.count({ where: { organizationId, email: blockedTeacher.email } }), 0);
+    assert.equal((await systemPrisma.user.findFirstOrThrow({ where: { organizationId, email: inactiveTeacher.email } })).isActive, false);
+    assert.equal(await systemPrisma.user.count({ where: { organizationId, isActive: true } }), activeUsers + 1);
+    console.log("V5_SCHOOL_ADMISSION_COMMERCIAL_CAPACITY_HTTP_POSTGRES=PASS");
   } finally {
     if (server) await new Promise<void>(resolve => server!.close(() => resolve()));
 
