@@ -25,7 +25,24 @@ const limitMap = (value: unknown): Record<string, number | null> => {
   return limits;
 };
 
-async function commercialPolicySnapshot(organizationId: string, db: Prisma.TransactionClient = systemPrisma) {
+// Narrow the read surface and explicitly declare the returned payload. This
+// prevents the generated Prisma transaction/client types from recursively
+// expanding through every downstream inferred commercial-policy consumer.
+type CommercialReadDb = Pick<Prisma.TransactionClient, "organization" | "saaSPlan" | "schoolOSAddonLicense" | "branch" | "user" | "studentProfile">;
+type CommercialOrganization = Prisma.OrganizationGetPayload<{ select: { id: true; subscriptionPlan: true; subscriptionStatus: true; settings: true; trialEndsAt: true; subscriptionEndsAt: true } }>;
+type CommercialSubscription = Prisma.SaaSSubscriptionGetPayload<{ include: { plan: true } }>;
+type CommercialPlan = Pick<Prisma.SaaSPlanGetPayload<{}>, "id" | "code" | "name" | "currency" | "monthlyPricePaise" | "annualPricePaise" | "trialDays" | "taxRateBps"> & { entitlements: Record<string, boolean>; limits: Record<string, number | null> };
+type CommercialPolicy = {
+  organization: CommercialOrganization;
+  subscription: CommercialSubscription | null;
+  plan: CommercialPlan | null;
+  enforcementEnabled: boolean;
+  paidAddons: Prisma.SchoolOSAddonLicenseGetPayload<{ select: { category: true; code: true; units: true } }>[];
+  featureOverrides: ReturnType<typeof readSchoolOSFeatureOverrides>;
+};
+type CommercialAccess = CommercialPolicy & { usage: { branches: number; users: number; students: number } };
+
+async function commercialPolicySnapshot(organizationId: string, db: CommercialReadDb = systemPrisma): Promise<CommercialPolicy> {
   const organization = await db.organization.findUnique({
     where: { id: organizationId },
     select: {
@@ -106,7 +123,7 @@ export async function commercialEntitlementSnapshot(organizationId: string) {
   };
 }
 
-export async function commercialAccessSnapshot(organizationId: string, db: Prisma.TransactionClient = systemPrisma) {
+export async function commercialAccessSnapshot(organizationId: string, db: CommercialReadDb = systemPrisma): Promise<CommercialAccess> {
   const policy = await commercialPolicySnapshot(organizationId, db);
   const [branches, users, students] = await Promise.all([
     db.branch.count({ where: { organizationId, isActive: true } }),

@@ -240,9 +240,10 @@ router.patch("/students/:id", async (req: AuthRequest, res) => {
   let replacedPhoto: string | null = null;
   try {
     const result = await serializablePlacement(req, async (tx, branchIds) => {
-      const old = await tx.studentProfile.findFirst({ where: { organizationId: req.auth!.organizationId, id: studentId }, select: { id: true, userId: true, branchId: true, batchId: true, academicSessionId: true, rollNo: true, coachingGrade: true, user: { select: { avatarUrl: true } } } });
+      const old = await tx.studentProfile.findFirst({ where: { organizationId: req.auth!.organizationId, id: studentId }, select: { id: true, userId: true, branchId: true, batchId: true, academicSessionId: true, rollNo: true, coachingGrade: true, status: true, user: { select: { avatarUrl: true, isActive: true } } } });
       if (!old) throw new AppError(404, "STUDENT_NOT_FOUND", "Student not found");
       assertBranchAccess(branchIds, old.branchId);
+      if (data.status === StudentStatus.ACTIVE) await assertAdmissionCommercialCapacity(tx, req.auth!.organizationId, { users: old.user.isActive ? 0 : 1, students: old.status === StudentStatus.ACTIVE ? 0 : 1 });
       replacedPhoto = old.user.avatarUrl;
       const mode = await tx.organization.findUnique({where:{id:req.auth!.organizationId},select:{groupLabelType:true}});
       const coaching = isCoaching(mode?.groupLabelType);
@@ -290,10 +291,15 @@ router.patch("/students/:id", async (req: AuthRequest, res) => {
 
 router.patch("/students/:id/status", async (req: AuthRequest, res) => {
   const { status } = z.object({ status: z.nativeEnum(StudentStatus) }).parse(req.body);
-  const old = await prisma.studentProfile.findFirst({ where: { id: String(req.params.id) }, select: { id: true, userId: true, branchId: true } });
-  if (!old) throw new AppError(404, "STUDENT_NOT_FOUND", "Student not found");
-  await access(req, old.branchId);
-  const data = await prisma.$transaction(async tx => { await tx.user.update({ where: { id: old.userId }, data: { isActive: status === StudentStatus.ACTIVE } }); return tx.studentProfile.update({ where: { id: old.id }, data: { status }, select: studentSelect }); });
+  const organizationId = req.auth!.organizationId;
+  const data = await serializablePlacement(req, async (tx, branchIds) => {
+    const old = await tx.studentProfile.findFirst({ where: { organizationId, id: String(req.params.id) }, select: { id: true, userId: true, branchId: true, status: true, user: { select: { isActive: true } } } });
+    if (!old) throw new AppError(404, "STUDENT_NOT_FOUND", "Student not found");
+    assertBranchAccess(branchIds, old.branchId);
+    if (status === StudentStatus.ACTIVE) await assertAdmissionCommercialCapacity(tx, organizationId, { users: old.user.isActive ? 0 : 1, students: old.status === StudentStatus.ACTIVE ? 0 : 1 });
+    await tx.user.update({ where: { id: old.userId, organizationId }, data: { isActive: status === StudentStatus.ACTIVE } });
+    return tx.studentProfile.update({ where: { id: old.id, organizationId }, data: { status }, select: studentSelect });
+  });
   res.json({ data: shaped(data) });
 });
 

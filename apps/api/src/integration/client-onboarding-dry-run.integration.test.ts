@@ -601,6 +601,40 @@ test("real PostgreSQL completes the full client onboarding dry run to READY / 10
     assert.equal((await systemPrisma.user.findFirstOrThrow({ where: { organizationId, email: inactiveTeacher.email } })).isActive, false);
     assert.equal(await systemPrisma.user.count({ where: { organizationId, isActive: true } }), activeUsers + 1);
     console.log("V5_SCHOOL_ADMISSION_COMMERCIAL_CAPACITY_HTTP_POSTGRES=PASS");
+    const inactiveTeacherProfile = await systemPrisma.teacherProfile.findFirstOrThrow({ where: { organizationId, employeeNo: inactiveTeacher.employeeNo } });
+    const inactiveTeacherPath = "/api/v1/admin/teachers/" + inactiveTeacherProfile.id;
+    for (const path of [inactiveTeacherPath, inactiveTeacherPath + "/status"]) {
+      const denied = await request(port, path, schoolAdminToken, { method: "PATCH", body: { isActive: true } });
+      assert.equal(denied.status, 409);
+      assert.equal(denied.body.error.code, "PLAN_LIMIT_REACHED");
+    }
+    assert.equal((await systemPrisma.user.findUniqueOrThrow({ where: { id: inactiveTeacherProfile.userId } })).isActive, false);
+    // Free a slot, then allow exactly one teacher reactivation. Repeated
+    // activation at the limit must not consume another slot.
+    const activeTeacher = await systemPrisma.teacherProfile.findFirstOrThrow({ where: { organizationId, employeeNo: { in: contenders.map(row => row.employeeNo) } } });
+    assert.equal((await request(port, "/api/v1/admin/teachers/" + activeTeacher.id + "/status", schoolAdminToken, { method: "PATCH", body: { isActive: false } })).status, 204);
+    assert.equal((await request(port, inactiveTeacherPath, schoolAdminToken, { method: "PATCH", body: { isActive: true } })).status, 200);
+    assert.equal((await request(port, inactiveTeacherPath + "/status", schoolAdminToken, { method: "PATCH", body: { isActive: true } })).status, 204);
+    // Create a controlled inactive student with the same valid admission
+    // tuple as the previously blocked admission. Active usage is unchanged.
+    const inactiveStudentResponse = await request(port, "/api/v1/admin/students", schoolAdminToken, { method: "POST", body: { ...overStudent, status: "INACTIVE" } });
+    assert.equal(inactiveStudentResponse.status, 201, JSON.stringify(inactiveStudentResponse.body));
+    const inactiveStudentId = inactiveStudentResponse.body.data.id;
+    const inactiveStudentPath = "/api/v1/admin/students/" + inactiveStudentId;
+    for (const path of [inactiveStudentPath, inactiveStudentPath + "/status"]) {
+      const denied = await request(port, path, schoolAdminToken, { method: "PATCH", body: { status: "ACTIVE" } });
+      assert.equal(denied.status, 409);
+      assert.equal(denied.body.error.code, "PLAN_LIMIT_REACHED");
+    }
+    const inactiveStudentRecord = await systemPrisma.studentProfile.findUniqueOrThrow({ where: { id: inactiveStudentId }, include: { user: true } });
+    assert.equal(inactiveStudentRecord.status, "INACTIVE");
+    assert.equal(inactiveStudentRecord.user.isActive, false);
+    assert.equal((await request(port, "/api/v1/admin/students/" + studentId + "/status", schoolAdminToken, { method: "PATCH", body: { status: "INACTIVE" } })).status, 200);
+    assert.equal((await request(port, inactiveStudentPath + "/status", schoolAdminToken, { method: "PATCH", body: { status: "ACTIVE" } })).status, 200);
+    assert.equal((await request(port, inactiveStudentPath, schoolAdminToken, { method: "PATCH", body: { status: "ACTIVE" } })).status, 200);
+    assert.equal(await systemPrisma.user.count({ where: { organizationId, isActive: true } }), activeUsers + 1);
+    assert.equal(await systemPrisma.studentProfile.count({ where: { organizationId, status: "ACTIVE" } }), activeStudents);
+    console.log("V5_SCHOOL_REACTIVATION_COMMERCIAL_CAPACITY_HTTP_POSTGRES=PASS");
   } finally {
     if (server) await new Promise<void>(resolve => server!.close(() => resolve()));
 
