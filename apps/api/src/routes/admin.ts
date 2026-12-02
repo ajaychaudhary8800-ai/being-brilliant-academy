@@ -6,7 +6,8 @@ import { z } from "zod";
 import { AppError } from "../lib/http.js";
 import { isCoaching } from "../lib/coaching-academic-policy.js";
 import { logger } from "../lib/logger.js";
-import { prisma } from "../lib/prisma.js";
+import { prisma, systemPrisma } from "../lib/prisma.js";
+import { assertAdmissionCommercialCapacity } from "../lib/saas-commercial.js";
 import { deleteObject } from "../lib/storage.js";
 import { planTeacherSubjectSync, type TeacherSubjectSyncPlan } from "../lib/teacher-subject-sync.js";
 import { parseTeacherPhotoLocation } from "../lib/teacher-photo.js";
@@ -574,13 +575,17 @@ async function createTeacher(req: AuthRequest, input: z.infer<typeof teacherCrea
   requireTeacherPhotoAccess(req, input.photoUrl); await requireValidTeacherBranch(req, input.branchId); const [subjectIds, specializationIds, passwordHash] = await Promise.all([validateTeacherSubjects(input.subjectIds), validateTeacherSpecializations(input.specializationIds), bcrypt.hash(input.password, 12)]);
   let data;
   try {
-    data = await prisma.$transaction(async tx => {
-      const user = await tx.user.create({ data: { name: input.name, email: input.email, passwordHash, phone: input.mobile ?? null, avatarUrl: input.photoUrl ?? null, isActive: input.isActive ?? true, role: Role.TEACHER }, select: { id: true } });
-      const teacher = await tx.teacherProfile.create({ data: { userId: user.id, employeeNo: input.employeeNo, qualification: input.qualification ?? null, specialization: input.specialization ?? null, maxPeriodsPerDay: input.maxPeriodsPerDay ?? null, maxPeriodsPerWeek: input.maxPeriodsPerWeek ?? null, branchId: input.branchId }, select: { id: true } });
+    data = await retrySerializableWrite(() => systemPrisma.$transaction(async tx => {
+      const organizationId = req.auth!.organizationId;
+      if (req.auth!.role === Role.BRANCH_ADMIN && !await tx.branchUser.findFirst({ where: { organizationId, userId: req.auth!.userId, branchId: input.branchId }, select: { branchId: true } })) throw new AppError(403, "BRANCH_FORBIDDEN", "You do not have access to this branch");
+      if (!await tx.branch.findFirst({ where: { organizationId, id: input.branchId, isActive: true }, select: { id: true } })) throw new AppError(422, "INVALID_TEACHER_BRANCH", "Select an active branch in this organization");
+      if (input.isActive !== false) await assertAdmissionCommercialCapacity(tx, organizationId, { users: 1, students: 0 });
+      const user = await tx.user.create({ data: { organizationId, name: input.name, email: input.email, passwordHash, phone: input.mobile ?? null, avatarUrl: input.photoUrl ?? null, isActive: input.isActive ?? true, role: Role.TEACHER }, select: { id: true } });
+      const teacher = await tx.teacherProfile.create({ data: { organizationId, userId: user.id, employeeNo: input.employeeNo, qualification: input.qualification ?? null, specialization: input.specialization ?? null, maxPeriodsPerDay: input.maxPeriodsPerDay ?? null, maxPeriodsPerWeek: input.maxPeriodsPerWeek ?? null, branchId: input.branchId }, select: { id: true } });
       if (subjectIds?.length) await tx.teacherSubject.createMany({ data: subjectIds.map(subjectId => ({ organizationId: req.auth!.organizationId, teacherId: teacher.id, subjectId })), skipDuplicates: true });
       if (specializationIds?.length) await tx.teacherSpecialization.createMany({ data: specializationIds.map(specializationId => ({ organizationId: req.auth!.organizationId, teacherId: teacher.id, specializationId })), skipDuplicates: true });
       return tx.teacherProfile.findUniqueOrThrow({ where: { id: teacher.id }, select: teacherSelect });
-    });
+    }, { isolationLevel: Prisma.TransactionIsolationLevel.Serializable }));
   } catch (error) { throw teacherDuplicateError(error) ?? error; }
   return teacherWithLegacyBranch(data);
 }
@@ -592,6 +597,7 @@ router.post("/teachers", async (req: AuthRequest, res) => {
 // Keep the same authorization, tenant-scoped writes, relation checks and
 // transactional account/profile creation as individual teacher admissions.
 const teacherImportMessages: Readonly<Record<string, string>> = {
+  PLAN_LIMIT_REACHED: "Your subscription plan capacity has been reached",
   BRANCH_FORBIDDEN: "You do not have access to this branch",
   INVALID_TEACHER_BRANCH: "Select an active branch in this organization",
   TEACHER_EMAIL_EXISTS: "A user already uses this email address",
