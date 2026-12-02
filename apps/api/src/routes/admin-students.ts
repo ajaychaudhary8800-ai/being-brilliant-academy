@@ -127,7 +127,7 @@ async function createStudent(req: AuthRequest, data: z.infer<typeof input> & { p
       assertAcademicProjectionConsistent(profile, enrollment);
       await tx.auditLog.create({ data: { organizationId: req.auth!.organizationId, actorId: req.auth!.userId, action: source === StudentAcademicEnrollmentSource.IMPORT ? "STUDENT_IMPORTED" : "STUDENT_ADMITTED", entity: "StudentAcademicEnrollment", entityId: enrollment.id, metadata: { studentId: profile.id, branchId: batch.branchId, batchId: batch.id, courseId: batch.course!.id, academicSessionId: batch.academicSessionId, source } } });
       return { ...profile, currentEnrollment: enrollment };
-    });
+    }, 5);
   } catch (error) { throw duplicateError(error) ?? error; }
 }
 
