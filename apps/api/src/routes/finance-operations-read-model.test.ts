@@ -71,3 +71,16 @@ test("student ledger scopes both the current student and historical fee records"
   assert.match(endpoint, /fee\.findMany\(\{ where: \{ organizationId, studentId, \.\.\.feeScope \}/);
   assert.doesNotMatch(endpoint, /where: \{ studentId \}/);
 });
+
+
+test("fee export uses the same inclusive institution-local dates and branch scope as collection reporting", () => {
+  const start = source.indexOf('router.get("/fees/export"');
+  const endpoint = source.slice(start, source.indexOf('router.get("/fees/student/', start));
+  assert.match(endpoint, /branchWhere\(req, query\.branchId\)/);
+  assert.match(endpoint, /institutionDateRange\(query\.from, query\.to, timeZone\)/);
+  assert.match(endpoint, /organizationId: req\.auth!\.organizationId, paymentDate: \{ gte: range\.start, lt: range\.endExclusive \}/);
+  assert.match(endpoint, /institutionCalendarDate\(item\.paymentDate, timeZone\)/);
+  assert.match(endpoint, /user: \{ select: \{ name: true \} \}/);
+  assert.doesNotMatch(endpoint, /user: true|lte: query\.to/);
+  assert.match(source, /renderFeePdf\(title, lines\)/);
+});
