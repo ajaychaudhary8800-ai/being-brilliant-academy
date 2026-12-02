@@ -34,3 +34,60 @@ export function parseStudentImportResult(value: unknown, submittedRows: number):
   });
   return { createdCount: data.createdCount, errorCount: data.errorCount, errors };
 }
+
+
+export const STUDENT_IMPORT_FILE_LIMIT = 500;
+export const STUDENT_IMPORT_REQUEST_LIMIT = 50;
+export type StudentImportProgress = StudentImportResult & {
+  confirmedRows: number;
+  totalRows: number;
+  uncertainRows: { from: number; to: number } | null;
+  unsubmittedRows: { from: number; to: number } | null;
+};
+type ImportResponse = { ok: boolean; json(): Promise<unknown> };
+
+export function validateStudentImportFile(rows: readonly Record<string, unknown>[]) {
+  if (rows.length < 1 || rows.length > STUDENT_IMPORT_FILE_LIMIT) return "Choose an import file with 1–500 student rows.";
+  if (rows.some(row => !record(row) || typeof row.password !== "string" || row.password.length < 8 || row.password.length > 128)) {
+    return "No students imported. Every row must have an explicit 8–128-character password.";
+  }
+  return null;
+}
+
+/** Sequential bounded requests: never automatically retry an ambiguous write.
+ * Row numbers follow parsed import order; they do not contain student data.
+ * Only counts and static row issues are retained in the returned progress.
+ */
+export async function importStudentFile(
+  rows: readonly Record<string, unknown>[],
+  submit: (rows: readonly Record<string, unknown>[]) => Promise<ImportResponse>,
+  onProgress?: (progress: StudentImportProgress) => void,
+): Promise<StudentImportProgress> {
+  const invalid = validateStudentImportFile(rows);
+  if (invalid) throw new Error(invalid);
+  const totalRows = rows.length;
+  let createdCount = 0, confirmedRows = 0;
+  const errors: StudentImportIssue[] = [];
+  const snapshot = (uncertainRows: StudentImportProgress["uncertainRows"] = null, unsubmittedRows: StudentImportProgress["unsubmittedRows"] = null): StudentImportProgress => ({
+    totalRows, confirmedRows, createdCount, errorCount: errors.length, errors: [...errors], uncertainRows, unsubmittedRows,
+  });
+  for (let offset = 0; offset < totalRows; offset += STUDENT_IMPORT_REQUEST_LIMIT) {
+    const chunk = rows.slice(offset, offset + STUDENT_IMPORT_REQUEST_LIMIT);
+    let result: StudentImportResult;
+    try {
+      const response = await submit(chunk);
+      if (!response.ok) throw new Error(invalidResult);
+      result = parseStudentImportResult(await response.json(), chunk.length);
+    } catch {
+      // Even an HTTP error may be a proxy failure after a commit. Do not
+      // assert that this request wrote nothing, or submit subsequent chunks.
+      const next = offset + chunk.length;
+      return snapshot({ from: offset + 2, to: next + 1 }, next < totalRows ? { from: next + 2, to: totalRows + 1 } : null);
+    }
+    createdCount += result.createdCount;
+    confirmedRows += chunk.length;
+    errors.push(...result.errors.map(issue => ({ ...issue, row: offset + issue.row })));
+    onProgress?.(snapshot());
+  }
+  return snapshot();
+}
