@@ -2,6 +2,7 @@ export type StudentImportIssue = { row: number; message: string };
 export type StudentImportResult = { createdCount: number; errorCount: number; errors: StudentImportIssue[] };
 
 const safeMessages = new Set([
+  "Your subscription plan capacity has been reached",
   "Admission number already exists", "Email already exists", "Aadhaar number already exists",
   "Student mobile number is already assigned to another account; leave it blank if the student has no personal number",
   "A unique student value already exists", "Branch access denied", "Batch not found",
