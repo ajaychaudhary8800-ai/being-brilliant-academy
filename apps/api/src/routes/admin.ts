@@ -6,7 +6,7 @@ import { z } from "zod";
 import { AppError } from "../lib/http.js";
 import { isCoaching } from "../lib/coaching-academic-policy.js";
 import { logger } from "../lib/logger.js";
-import { prisma, systemPrisma } from "../lib/prisma.js";
+import { prisma } from "../lib/prisma.js";
 import { assertAdmissionCommercialCapacity } from "../lib/saas-commercial.js";
 import { deleteObject } from "../lib/storage.js";
 import { planTeacherSubjectSync, type TeacherSubjectSyncPlan } from "../lib/teacher-subject-sync.js";
@@ -589,7 +589,7 @@ async function createTeacher(req: AuthRequest, input: z.infer<typeof teacherCrea
   requireTeacherPhotoAccess(req, input.photoUrl); await requireValidTeacherBranch(req, input.branchId); const [subjectIds, specializationIds, passwordHash] = await Promise.all([validateTeacherSubjects(input.subjectIds), validateTeacherSpecializations(input.specializationIds), bcrypt.hash(input.password, 12)]);
   let data;
   try {
-    data = await retrySerializableWrite(() => systemPrisma.$transaction(async tx => {
+    data = await retrySerializableWrite(() => prisma.$transaction(async tx => {
       const organizationId = req.auth!.organizationId;
       if (req.auth!.role === Role.BRANCH_ADMIN && !await tx.branchUser.findFirst({ where: { organizationId, userId: req.auth!.userId, branchId: input.branchId }, select: { branchId: true } })) throw new AppError(403, "BRANCH_FORBIDDEN", "You do not have access to this branch");
       if (!await tx.branch.findFirst({ where: { organizationId, id: input.branchId, isActive: true }, select: { id: true } })) throw new AppError(422, "INVALID_TEACHER_BRANCH", "Select an active branch in this organization");
