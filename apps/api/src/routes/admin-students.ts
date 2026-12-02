@@ -150,12 +150,12 @@ router.get("/students/export", async (req: AuthRequest, res) => {
 });
 
 router.post("/students/import", async (req: AuthRequest, res) => {
-  const rows = z.array(input.extend({ password: z.string().min(8).max(128).default("Student@123") })).min(1).max(500).parse(req.body.rows);
+  const rows = z.array(input.extend({ password: z.string().min(8).max(128) })).min(1).max(500).parse(req.body.rows);
   const created: any[] = [];
   const errors: Array<{ row: number; message: string }> = [];
   for (let index = 0; index < rows.length; index += 1) {
     try { requireStudentPhotoAccess(req, rows[index].photoUrl); created.push(await createStudent(req, rows[index], StudentAcademicEnrollmentSource.IMPORT)); }
-    catch (error) { const mapped = error instanceof AppError ? error : duplicateError(error); errors.push({ row: index + 2, message: mapped?.message ?? (error as Error).message }); }
+    catch (error) { const mapped = error instanceof AppError ? error : duplicateError(error); errors.push({ row: index + 2, message: mapped && mapped.status < 500 ? mapped.message : "Unable to import this row; contact support" }); }
   }
   res.status(errors.length ? 207 : 201).json({ data: { created: created.map(shaped), createdCount: created.length, errorCount: errors.length, errors } });
 });
