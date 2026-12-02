@@ -41,6 +41,14 @@ The dry run proves the platform's required onboarding checks:
 
 The test now also creates two synthetic teachers at two campuses of the provisioned tenant, records their attendance over authenticated HTTP using the attendance and leave-enforcement routers, and checks that a branch administrator sees only their assigned campus. It asserts that nested user responses expose only ID and name, an attempt to reassign an out-of-scope attendance record is denied, a partial time correction cannot create checkout-before-checkin, and an authorized correction persists in PostgreSQL. Fixture cleanup removes teacher attendance and teacher profiles before removing branches. These are synthetic API/database checks, not a live school UAT or browser acceptance. Evidence must come from successful exact-head CI; a committed test alone is not acceptance.
 
+## 300-student school operational acceptance extension
+
+After the existing synthetic onboarding and teacher-attendance checks, the same isolated tenant is switched to SECTION mode. The integration-only plan permits 350 users and 500 students; it is not a proposed commercial rate or entitlement change. Six sections of 50 students are prepared, then the actual bulk-admission API is called once per section with distinct synthetic accounts and generated initial credentials. The test verifies 300 persisted student profiles, 300 active IMPORT enrollments, class roster retrieval, 300 actual attendance writes (294 present, 6 absent), rejection of a replay, and complete three-page institutional student enumeration. It then creates one student fee, records a synthetic partial cash collection and checks the ledger balance and institution-local daily collection report.
+
+The six bounded import requests exercise real bcrypt hashing and avoid assuming a single 300-row HTTP request can complete within every proxy timeout. The test timeout is 420 seconds to accommodate this deliberately expanded workload. The test runs only with the existing local integration database guard. Fixture cleanup removes dependent attendance, fee/payment and enrollment data before profiles, sections and teachers.
+
+This is a synthetic authenticated HTTP/PostgreSQL rehearsal; it does not establish full production routing, browser workflows, actual school approval, 300-row single-upload latency, real payment settlement or the private rollback/release gates. Record a PASS only from successful exact-head CI.
+
 ## What remains external
 
 This dry run intentionally does not pretend to prove infrastructure outside the application database:

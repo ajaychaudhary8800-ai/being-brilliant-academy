@@ -11,6 +11,9 @@ import { env } from "../config.js";
 import { errorHandler } from "../lib/http.js";
 import { systemPrisma } from "../lib/prisma.js";
 import admin from "../routes/admin.js";
+import adminStudents from "../routes/admin-students.js";
+import adminFees from "../routes/admin-fees.js";
+import { onlyPaths } from "../lib/scoped-router.js";
 import attendance from "../routes/attendance.js";
 import attendanceLeaveEnforcement from "../routes/attendance-leave-enforcement.js";
 import organizationProvisioning from "../routes/organization-provisioning.js";
@@ -55,7 +58,7 @@ async function request(
   };
 }
 
-test("real PostgreSQL completes the full client onboarding dry run to READY / 100%", { skip: !enabled, timeout: 120_000 }, async () => {
+test("real PostgreSQL completes the full client onboarding dry run to READY / 100%", { skip: !enabled, timeout: 420_000 }, async () => {
   assertSafeTarget();
 
   const suffix = crypto.randomUUID().replace(/-/g, "").slice(0, 12);
@@ -112,7 +115,7 @@ test("real PostgreSQL completes the full client onboarding dry run to READY / 10
         currency: "INR",
         taxRateBps: 1800,
         entitlements: { "*": true },
-        limits: { branches: 2, users: 25, students: 500 },
+        limits: { branches: 2, users: 350, students: 500 },
         isActive: true,
       },
     });
@@ -122,6 +125,8 @@ test("real PostgreSQL completes the full client onboarding dry run to READY / 10
     application.use("/api/v1", organizationProvisioning);
     application.use("/api/v1/attendance", attendanceLeaveEnforcement);
     application.use("/api/v1/attendance", attendance);
+    application.use("/api/v1/admin", onlyPaths(["/fees"], adminFees));
+    application.use("/api/v1/admin", adminStudents);
     application.use("/api/v1/admin", admin);
     application.use(errorHandler);
 
@@ -356,6 +361,104 @@ test("real PostgreSQL completes the full client onboarding dry run to READY / 10
     const persistedLocal = await systemPrisma.teacherAttendance.findUniqueOrThrow({ where: { id: local.body.data.id } });
     assert.equal(persistedLocal.checkOut?.toISOString(), "2026-12-01T10:00:00.000Z");
     console.log("V5_SCHOOL_TEACHER_ATTENDANCE_HTTP_POSTGRES=PASS");
+
+    // Exercise the actual admission/import, attendance and collection routes
+    // against the provisioned synthetic tenant rather than mocking persistence.
+    await systemPrisma.organization.update({ where: { id: organizationId! }, data: { groupLabelType: "SECTION" } });
+    const schoolSession = await systemPrisma.academicSession.findFirstOrThrow({ where: { organizationId, isCurrent: true } });
+    const schoolAdminToken = jwt.sign({ userId: tenantAdminId, role: Role.SUPER_ADMIN, organizationId }, env.JWT_ACCESS_SECRET, { expiresIn: "10m" });
+    const schoolManagerToken = jwt.sign({ userId: managerUserId, role: Role.BRANCH_ADMIN, organizationId }, env.JWT_ACCESS_SECRET, { expiresIn: "10m" });
+    const attendanceDate = schoolSession.startsAt.toISOString().slice(0, 10);
+    const sections: Array<{ id: string; courseId: string; studentIds: string[]; userIds: string[] }> = [];
+    for (let section = 0; section < 6; section++) {
+      const course = await systemPrisma.course.create({ data: {
+        organizationId: organizationId!, branchId: branchId!, title: "Class " + (section + 6),
+        slug: slug + "-class-" + section, courseCode: "SCH-" + suffix + "-" + section,
+        fullDescription: "Synthetic school acceptance", regularPricePaise: 0,
+      } });
+      const batch: { id: string } = await systemPrisma.batch.create({ data: {
+        organizationId: organizationId!, branchId: branchId!, courseId: course.id,
+        name: course.title + " A", code: "SCH-" + suffix + "-" + section,
+        academicSession: schoolSession.name, academicSessionId: schoolSession.id,
+        startsAt: schoolSession.startsAt, capacity: 50, teacherId: teachers[0]!.id,
+      } });
+      const rows: Array<{ admissionNo: string; rollNo: string; name: string; gender: string; dateOfBirth: string; fatherName: string; motherName: string; parentMobile: string; email: string; password: string; address: string; branchId: string | undefined; batchId: string; academicSession: string; admissionDate: string }> = Array.from({ length: 50 }, (_, i) => {
+        const index = section * 50 + i + 1;
+        return {
+          admissionNo: "SCH-" + suffix + "-" + String(index).padStart(3, "0"),
+          rollNo: String(i + 1), name: "Synthetic Student " + index, gender: "OTHER",
+          dateOfBirth: "2015-01-01", fatherName: "Synthetic Parent", motherName: "Synthetic Parent",
+          parentMobile: "9999999999", email: "school-" + suffix + "-" + index + "@example.test",
+          password: crypto.randomUUID(), address: "Synthetic address",
+          branchId, batchId: batch.id, academicSession: schoolSession.name, admissionDate: attendanceDate,
+        };
+      });
+      const imported = await request(port, "/api/v1/admin/students/import", schoolAdminToken, { method: "POST", body: { rows } });
+      assert.equal(imported.status, 201, "section import must succeed");
+      assert.equal(imported.body.data.createdCount, 50);
+      assert.equal(imported.body.data.errorCount, 0);
+      const roster = await request(port, "/api/v1/admin/students?" + new URLSearchParams({ batchId: batch.id, status: "ACTIVE", limit: "100", page: "1", sortBy: "admissionNo", sortOrder: "asc" }), schoolManagerToken);
+      assert.equal(roster.status, 200);
+      assert.equal(roster.body.meta.total, 50);
+      assert.equal(roster.body.data.length, 50);
+      const studentIds = roster.body.data.map((row: any) => row.id as string);
+      const userIds = roster.body.data.map((row: any) => row.user.id as string);
+      assert.equal(new Set(userIds).size, 50);
+      assert.deepEqual(roster.body.data.map((row: any) => row.admissionNo), rows.map(row => row.admissionNo.toUpperCase()));
+      sections.push({ id: batch.id, courseId: course.id, studentIds, userIds });
+      const marked = await request(port, "/api/v1/attendance/bulk", schoolManagerToken, { method: "POST", body: {
+        batchId: batch.id, date: attendanceDate, records: userIds.map((studentId: string, i: number) => ({ studentId, status: i === 0 ? "ABSENT" : "PRESENT" })),
+      } });
+      assert.equal(marked.status, 201, "section bulk attendance must succeed");
+      assert.equal(marked.body.data.length, 50);
+      if (section === 0) {
+        const replay = await request(port, "/api/v1/attendance/bulk", schoolManagerToken, { method: "POST", body: { batchId: batch.id, date: attendanceDate, records: [{ studentId: userIds[0], status: "PRESENT" }] } });
+        assert.equal(replay.status, 409);
+      }
+    }
+    assert.equal(await systemPrisma.studentProfile.count({ where: { organizationId } }), 300);
+    assert.equal(await systemPrisma.studentAcademicEnrollment.count({ where: { organizationId, status: "ACTIVE", source: "IMPORT" } }), 300);
+    assert.equal(await systemPrisma.attendance.count({ where: { organizationId } }), 300);
+    assert.equal(await systemPrisma.attendance.count({ where: { organizationId, status: "PRESENT" } }), 294);
+    assert.equal(await systemPrisma.attendance.count({ where: { organizationId, status: "ABSENT" } }), 6);
+    const allUserIds: string[] = [];
+    for (let page = 1; page <= 3; page++) {
+      const listed = await request(port, "/api/v1/admin/students?" + new URLSearchParams({ status: "ACTIVE", limit: "100", page: String(page), sortBy: "admissionNo", sortOrder: "asc" }), schoolManagerToken);
+      assert.equal(listed.status, 200);
+      assert.equal(listed.body.meta.total, 300);
+      assert.equal(listed.body.meta.totalPages, 3);
+      assert.equal(listed.body.data.length, 100);
+      allUserIds.push(...listed.body.data.map((row: any) => row.user.id));
+    }
+    assert.deepEqual(new Set(allUserIds), new Set(sections.flatMap(section => section.userIds)));
+    assert.equal(allUserIds.length, 300);
+    console.log("V5_SCHOOL_300_STUDENT_IMPORT_ATTENDANCE_HTTP_POSTGRES=PASS");
+
+    // Use one actual student fee and a cash collection as a representative
+    // financial workflow. No provider network or real payment is involved.
+    const first = sections[0]!;
+    const fee = await request(port, "/api/v1/admin/fees", schoolManagerToken, { method: "POST", body: {
+      studentId: first.studentIds[0], branchId, batchId: first.id, courseId: first.courseId,
+      feeHead: "Synthetic Tuition", totalPaise: 100000, dueDate: attendanceDate,
+    } });
+    assert.equal(fee.status, 201);
+    const payment = await request(port, "/api/v1/admin/fees/" + fee.body.data.id + "/collect", schoolManagerToken, { method: "POST", body: {
+      amountPaise: 40000, paymentDate: attendanceDate + "T12:00", paymentMode: "CASH",
+      transactionId: "SCHOOL-SYNTH-" + suffix,
+    } });
+    assert.equal(payment.status, 201);
+    const ledger = await request(port, "/api/v1/admin/fees/student/" + first.studentIds[0] + "/ledger", schoolManagerToken);
+    assert.equal(ledger.status, 200);
+    assert.equal(ledger.body.data.length, 1);
+    assert.equal(ledger.body.data[0].amountPaidPaise, 40000);
+    assert.equal(ledger.body.data[0].balancePaise, 60000);
+    assert.equal(ledger.body.data[0].status, "PARTIAL");
+    assert.equal(ledger.body.data[0].payments.length, 1);
+    const report = await request(port, "/api/v1/admin/fees/reports?" + new URLSearchParams({ from: attendanceDate, to: attendanceDate, branchId: branchId! }), schoolManagerToken);
+    assert.equal(report.status, 200);
+    assert.equal(report.body.data.grossCollectedPaise, 40000);
+    assert.equal(report.body.data.netEffectiveCollectionPaise, 40000);
+    console.log("V5_SCHOOL_FEE_COLLECTION_HTTP_POSTGRES=PASS");
   } finally {
     if (server) await new Promise<void>(resolve => server!.close(() => resolve()));
 
@@ -365,6 +468,13 @@ test("real PostgreSQL completes the full client onboarding dry run to READY / 10
       await systemPrisma.branchUser.deleteMany({ where: { organizationId } });
       await systemPrisma.session.deleteMany({ where: { organizationId } });
       await systemPrisma.auditLog.deleteMany({ where: { organizationId } });
+      await systemPrisma.attendance.deleteMany({ where: { organizationId } });
+      await systemPrisma.feePayment.deleteMany({ where: { organizationId } });
+      await systemPrisma.fee.deleteMany({ where: { organizationId } });
+      await systemPrisma.studentAcademicEnrollment.deleteMany({ where: { organizationId } });
+      await systemPrisma.studentProfile.deleteMany({ where: { organizationId } });
+      await systemPrisma.batch.deleteMany({ where: { organizationId } });
+      await systemPrisma.course.deleteMany({ where: { organizationId } });
       await systemPrisma.teacherAttendance.deleteMany({ where: { organizationId } });
       await systemPrisma.teacherProfile.deleteMany({ where: { organizationId } });
       await systemPrisma.branch.deleteMany({ where: { organizationId } });
