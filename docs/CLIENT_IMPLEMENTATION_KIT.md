@@ -34,10 +34,11 @@ Never ask platform staff to set or retain the tenant administrator's password. U
 These files match current application import contracts:
 
 - `/client-kit/students-import.csv`
+- `/client-kit/teachers-import.csv`
 - `/client-kit/employees-import.csv`
 - `/client-kit/finance-accounts-import.csv`
 
-Student import supports CSV, XLSX, and JSON through Student Management. Employee and finance-account imports support XLSX, CSV, and JSON through their respective modules.
+Student and teacher imports support CSV, XLSX, and JSON through their respective management pages. Teacher import uses the same bounded request orchestration, password rules and uncertain-write reconciliation as student import. Use the tenant-specific active branch ID; map subjects and normalized specializations after import, or supply arrays of confirmed tenant IDs in JSON. Photo upload is a separate operation. The legacy teacher data-collection sheet remains a mapping-only template, not the direct import format. Employee and finance-account imports support XLSX, CSV, and JSON through their respective modules.
 
 Important direct-import rules:
 
