@@ -16,6 +16,13 @@ function numericField(key: string) {
 }
 
 function coerce(value: unknown, key: string) {
+  // Credentials are opaque text: never trim, infer numbers/booleans, or
+  // reconstruct an Excel numeric cell whose original characters were lost.
+  if (key === "password") {
+    if (value === undefined || value === null || value === "") return undefined;
+    if (typeof value !== "string") throw new Error("Password cells must contain text. Format the password column as Text and re-enter the original credentials.");
+    return value;
+  }
   const dateField = /(date|at)$/i.test(key);
   if (typeof value !== "string") {
     if (typeof value === "number" && dateField && value > 1 && value < 100000) {

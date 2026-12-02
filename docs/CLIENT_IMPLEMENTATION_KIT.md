@@ -43,6 +43,7 @@ Important direct-import rules:
 
 - IDs such as `branchId`, `batchId`, `departmentId`, `designationId`, and `groupId` must belong to the target tenant.
 - Student imports require an explicit password of 8–128 characters for every row. Missing, blank, short or oversized passwords reject the entire request before any student is created. Supply unique initial credentials through the approved private onboarding process; there is no shared default. Protect import files as credential-bearing records.
+- Format the XLSX password column as **Text before entering credentials**. Numeric or boolean XLSX password cells are rejected because their original characters cannot be recovered reliably. CSV and text-cell passwords preserve leading zeros and spaces; do not unintentionally add whitespace. JSON passwords must be strings.
 - Dates should use ISO `YYYY-MM-DD`.
 - Student gender values: `MALE`, `FEMALE`, `OTHER`.
 - Student status values: `ACTIVE`, `INACTIVE`, `ARCHIVED`.

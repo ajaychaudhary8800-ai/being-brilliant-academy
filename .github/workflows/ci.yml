@@ -102,6 +102,8 @@ jobs:
         run: node --test scripts/schoolos-v5-commercial-site.test.mjs
       - name: Verify sanitized V5 browser failure classification (offline, no staging)
         run: node --test scripts/schoolos-v5-public-browser-navigation-diagnostics.test.mjs
+      - name: Verify tabular import credential fidelity
+        run: node --experimental-strip-types --test scripts/schoolos-v5-tabular-credentials.test.mjs
       - name: Validate Playwright suite discovery
         run: pnpm exec playwright test --list
       - run: pnpm --filter @bba/api prisma:generate
