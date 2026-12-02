@@ -9,7 +9,8 @@ import { processBulkAcademicTransitions } from "../lib/bulk-academic-transitions
 import { AppError } from "../lib/http.js";
 import { institutionCalendarDate, parseDateOnly } from "../lib/institution-time.js";
 import { logger } from "../lib/logger.js";
-import { prisma } from "../lib/prisma.js";
+import { prisma, systemPrisma } from "../lib/prisma.js";
+import { assertAdmissionCommercialCapacity } from "../lib/saas-commercial.js";
 import { loadTenantDocumentIdentity } from "../lib/tenant-document-brand.js";
 import { deleteObject } from "../lib/storage.js";
 import { parseStoredImageLocation, storedImagePublicPrefix } from "../lib/stored-image.js";
@@ -109,12 +110,13 @@ async function effectiveDate(tx: Prisma.TransactionClient, organizationId: strin
 async function createStudent(req: AuthRequest, data: z.infer<typeof input> & { password: string }, source: typeof StudentAcademicEnrollmentSource.ADMISSION | typeof StudentAcademicEnrollmentSource.IMPORT) {
   const passwordHash = await bcrypt.hash(data.password, 12);
   try {
-    return await serializablePlacement(req, async (tx, branchIds) => {
+    return await runSerializableAcademicPlacement(systemPrisma, tx => assignedBranches(req, tx), async (tx, branchIds) => {
       const batch = await resolveAuthoritativeBatchTuple(tx, { organizationId: req.auth!.organizationId, batchId: data.batchId, assertedBranchId: data.branchId, assertedAcademicSession: data.academicSession, requireCourse: true });
       assertBranchAccess(branchIds, batch.branchId);
       const mode = await tx.organization.findUnique({where:{id:req.auth!.organizationId},select:{groupLabelType:true}});
       const grade = assertStudentCoachingGrade(mode?.groupLabelType,batch.coachingGrades,data.coachingGrade);
       await assertCapacity(tx, batch);
+      if (data.status === StudentStatus.ACTIVE) await assertAdmissionCommercialCapacity(tx, req.auth!.organizationId, { users: 1, students: 1 });
       const rollNo = normalizeAcademicRollNumber(data.rollNo);
       const user = await tx.user.create({ data: { organizationId: req.auth!.organizationId, name: data.name, email: data.email, phone: data.mobile, avatarUrl: data.photoUrl ?? null, passwordHash, role: Role.STUDENT, isActive: data.status === StudentStatus.ACTIVE } });
       const profile = await tx.studentProfile.create({
