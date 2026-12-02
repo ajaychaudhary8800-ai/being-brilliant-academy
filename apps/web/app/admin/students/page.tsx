@@ -10,7 +10,7 @@ import Sidebar from "../../../components/sidebar";
 import StudentBulkTransitionDialog from "../../../components/student-bulk-transition-dialog";
 import { BULK_TRANSITION_LIMIT, selectionState, selectionWithStudent, selectionWithoutStudent } from "../../../components/student-bulk-transition";
 import { parseTabularFile } from "../../../components/tabular-import";
-import { parseStudentImportResult, type StudentImportIssue } from "../../../components/student-import-result";
+import { importStudentFile, validateStudentImportFile, type StudentImportIssue } from "../../../components/student-import-result";
 import { useGroupTerminology } from "../../../components/use-group-terminology";
 
 const API = process.env.NEXT_PUBLIC_API_URL ?? "http://localhost:4000/api/v1";
@@ -66,26 +66,23 @@ function Content() {
     if (!selectedFile || importInFlight.current) return;
     importInFlight.current = true;
     setImporting(true); setImportIssues([]); setNotice(""); setError("");
-    let submitted = false;
     try {
       const rows = await parseTabularFile(selectedFile);
-      submitted = true;
-      const response = await fetch(`${API}/admin/students/import`, { method: "POST", headers: auth(), body: JSON.stringify({ rows }) });
-      const json: unknown = await response.json();
-      if (!response.ok) {
-        setError(response.status === 422
-          ? "No students imported. Check required fields, including an 8–128-character password for every row."
-          : "Import could not be confirmed. Check student records before retrying.");
-        return;
-      }
-      const result = parseStudentImportResult(json, rows.length);
+      const invalid = validateStudentImportFile(rows);
+      if (invalid) { setError(invalid); return; }
+      const result = await importStudentFile(rows, chunk => fetch(`${API}/admin/students/import`, { method: "POST", headers: auth(), body: JSON.stringify({ rows: chunk }) }), progress => {
+        setImportIssues(progress.errors);
+        setNotice(`Processed ${progress.confirmedRows}/${progress.totalRows} rows: imported ${progress.createdCount}; ${progress.errorCount} failed.`);
+      });
       setImportIssues(result.errors);
-      setNotice(`Imported ${result.createdCount}; ${result.errorCount} failed`);
+      setNotice(`Confirmed ${result.confirmedRows}/${result.totalRows} rows: imported ${result.createdCount}; ${result.errorCount} failed.`);
+      if (result.uncertainRows) {
+        const pending = result.unsubmittedRows ? ` Rows ${result.unsubmittedRows.from}–${result.unsubmittedRows.to} were not submitted.` : "";
+        setError(`Rows ${result.uncertainRows.from}–${result.uncertainRows.to} could not be confirmed. Check student records before retrying those rows.${pending} Do not re-import the whole file.`);
+      }
       await load();
     } catch {
-      setError(submitted
-        ? "Import result could not be confirmed. Check student records before retrying."
-        : "Unable to read the import file. Check its format and column headers.");
+      setError("Unable to finish import processing. Check the file format and student records before retrying.");
     } finally { input.value = ""; importInFlight.current = false; setImporting(false); }
   }
 
