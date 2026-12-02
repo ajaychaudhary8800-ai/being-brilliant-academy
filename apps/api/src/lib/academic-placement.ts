@@ -28,6 +28,9 @@ export async function runSerializableAcademicPlacement<Authorization, Result>(
       if (attempt === maxAttempts) {
         throw new AppError(409, conflictCode, "The academic placement changed; reload and try again");
       }
+      // Yield between serialization conflicts instead of immediately
+      // colliding with the same concurrent database transaction again.
+      await new Promise(resolve => setTimeout(resolve, Math.min(250, 25 * 2 ** (attempt - 1))));
     }
   }
   throw new AppError(409, conflictCode, "The academic placement changed; reload and try again");
