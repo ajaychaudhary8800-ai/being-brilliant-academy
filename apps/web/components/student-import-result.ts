@@ -13,6 +13,11 @@ const safeMessages = new Set([
   "The academic placement conflicts with another active enrollment",
   "Class level selection is available only in coaching mode", "Select the student's actual class level",
   "Student class level is not permitted for this coaching batch",
+  "You do not have access to this branch", "Select an active branch in this organization",
+  "A user already uses this email address", "A teacher already uses this employee number",
+  "A user already uses this mobile number", "A unique teacher value already exists",
+  "Select each subject only once", "New subject mappings must be active, confirmed and belong to this organization",
+  "Select each specialization only once", "New specialization mappings must be active, confirmed and belong to this organization",
   "Unable to import this row; contact support",
 ]);
 const fallback = "Unable to import this row; contact support";

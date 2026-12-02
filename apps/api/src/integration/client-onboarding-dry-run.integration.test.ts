@@ -521,6 +521,47 @@ test("real PostgreSQL completes the full client onboarding dry run to READY / 10
     assert.equal(persistedFee.branchId, branchId, "transfer must not rewrite historical fee ownership");
     assert.equal(persistedFee.amountPaidPaise, 40000);
     console.log("V5_SCHOOL_FEE_EXPORT_AND_TRANSFER_SCOPE_HTTP_POSTGRES=PASS");
+    // Actual teacher import: entire malformed request rejected before writes;
+    // valid branch row succeeds; foreign branch and duplicate rows fail safely.
+    const teacherImportPath = "/api/v1/admin/teachers/import";
+    const teacherRow = (index: number, targetBranch = branchId!) => ({
+      employeeNo: "IMPORT-" + suffix + "-" + index,
+      name: "Synthetic Imported Teacher " + index,
+      email: "import-teacher-" + suffix + "-" + index + "@example.test",
+      password: crypto.randomUUID(),
+      branchId: targetBranch,
+      qualification: "Synthetic qualification",
+      maxPeriodsPerDay: 6,
+      isActive: true,
+    });
+    const validTeacher = teacherRow(1);
+    const invalidTeacher = { ...teacherRow(2), password: "" };
+    const rejectedTeacherImport = await request(port, teacherImportPath, schoolManagerToken, { method: "POST", body: { rows: [validTeacher, invalidTeacher] } });
+    assert.equal(rejectedTeacherImport.status, 422);
+    assert.equal(await systemPrisma.user.count({ where: { organizationId, email: validTeacher.email } }), 0);
+    const deniedTeacher = teacherRow(3, secondBranch.id);
+    const mixedTeacherImport = await request(port, teacherImportPath, schoolManagerToken, { method: "POST", body: { rows: [validTeacher, deniedTeacher, validTeacher] } });
+    assert.equal(mixedTeacherImport.status, 207);
+    assert.equal(mixedTeacherImport.body.data.createdCount, 1);
+    assert.equal(mixedTeacherImport.body.data.errorCount, 2);
+    assert.deepEqual(mixedTeacherImport.body.data.errors.map((row: any) => row.row), [3, 4]);
+    assert.equal(mixedTeacherImport.body.data.errors[0].message, "You do not have access to this branch");
+    assert.doesNotMatch(JSON.stringify(mixedTeacherImport.body), /passwordHash|@example.test/);
+    assert.equal(await systemPrisma.user.count({ where: { organizationId, email: deniedTeacher.email } }), 0);
+    const importedTeacher = await systemPrisma.teacherProfile.findFirstOrThrow({ where: { organizationId, employeeNo: validTeacher.employeeNo }, include: { user: true } });
+    assert.equal(importedTeacher.branchId, branchId);
+    assert.equal(importedTeacher.user.role, Role.TEACHER);
+    assert.equal(importedTeacher.maxPeriodsPerDay, 6);
+    assert.notEqual(importedTeacher.user.passwordHash, validTeacher.password);
+    assert.match(importedTeacher.user.passwordHash ?? "", /^\$2[aby]\$/);
+    const adminImport = await request(port, teacherImportPath, schoolAdminToken, { method: "POST", body: { rows: [deniedTeacher] } });
+    assert.equal(adminImport.status, 201);
+    assert.equal(adminImport.body.data.createdCount, 1);
+    assert.equal(await systemPrisma.teacherProfile.count({ where: { organizationId, employeeNo: { startsWith: "IMPORT-" + suffix } } }), 2);
+    const forbiddenTeacherToken = jwt.sign({ userId: importedTeacher.userId, role: Role.TEACHER, organizationId }, env.JWT_ACCESS_SECRET, { expiresIn: "5m" });
+    const forbiddenImport = await request(port, teacherImportPath, forbiddenTeacherToken, { method: "POST", body: { rows: [teacherRow(4)] } });
+    assert.equal(forbiddenImport.status, 403);
+    console.log("V5_SCHOOL_TEACHER_IMPORT_HTTP_POSTGRES=PASS");
   } finally {
     if (server) await new Promise<void>(resolve => server!.close(() => resolve()));
 
