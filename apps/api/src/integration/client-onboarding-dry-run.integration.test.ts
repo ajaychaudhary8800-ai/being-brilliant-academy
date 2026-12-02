@@ -376,13 +376,13 @@ test("real PostgreSQL completes the full client onboarding dry run to READY / 10
         slug: slug + "-class-" + section, courseCode: "SCH-" + suffix + "-" + section,
         fullDescription: "Synthetic school acceptance", regularPricePaise: 0,
       } });
-      const batch = await systemPrisma.batch.create({ data: {
+      const batch: { id: string } = await systemPrisma.batch.create({ data: {
         organizationId: organizationId!, branchId: branchId!, courseId: course.id,
         name: course.title + " A", code: "SCH-" + suffix + "-" + section,
         academicSession: schoolSession.name, academicSessionId: schoolSession.id,
         startsAt: schoolSession.startsAt, capacity: 50, teacherId: teachers[0]!.id,
       } });
-      const rows = Array.from({ length: 50 }, (_, i) => {
+      const rows: Array<{ admissionNo: string; rollNo: string; name: string; gender: string; dateOfBirth: string; fatherName: string; motherName: string; parentMobile: string; email: string; password: string; address: string; branchId: string | undefined; batchId: string; academicSession: string; admissionDate: string }> = Array.from({ length: 50 }, (_, i) => {
         const index = section * 50 + i + 1;
         return {
           admissionNo: "SCH-" + suffix + "-" + String(index).padStart(3, "0"),
