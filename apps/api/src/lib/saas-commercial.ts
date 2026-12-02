@@ -25,8 +25,8 @@ const limitMap = (value: unknown): Record<string, number | null> => {
   return limits;
 };
 
-async function commercialPolicySnapshot(organizationId: string) {
-  const organization = await systemPrisma.organization.findUnique({
+async function commercialPolicySnapshot(organizationId: string, db: Prisma.TransactionClient = systemPrisma) {
+  const organization = await db.organization.findUnique({
     where: { id: organizationId },
     select: {
       id: true,
@@ -41,7 +41,7 @@ async function commercialPolicySnapshot(organizationId: string) {
   if (!organization) throw new AppError(404, "ORGANIZATION_NOT_FOUND", "Organization not found");
 
   const { saasSubscription: subscription, ...organizationRecord } = organization;
-  const fallbackPlan = subscription || !organization.subscriptionPlan ? null : await systemPrisma.saaSPlan.findUnique({ where: { code: organization.subscriptionPlan } });
+  const fallbackPlan = subscription || !organization.subscriptionPlan ? null : await db.saaSPlan.findUnique({ where: { code: organization.subscriptionPlan } });
   const plan = subscription?.plan ?? fallbackPlan;
   const commercialSettings = record(record(organization.settings).commercialEntitlements);
   const enforcementEnabled = commercialSettings.enforce === true;
@@ -52,7 +52,7 @@ async function commercialPolicySnapshot(organizationId: string) {
   // Subscription cancellation/expiry and invoice reversals immediately revoke them.
   const paidAddons = organization.subscriptionStatus === OrganizationSubscriptionStatus.ACTIVE &&
     organization.subscriptionEndsAt && organization.subscriptionEndsAt.getTime() > now.getTime()
-    ? await systemPrisma.schoolOSAddonLicense.findMany({
+    ? await db.schoolOSAddonLicense.findMany({
         where: { organizationId, periodStart: { lte: now }, periodEnd: { gt: now },
           invoice: { status: "PAID", organizationId, OR: [
             { schoolOSPaymentRiskHold: { is: null } },
@@ -106,12 +106,12 @@ export async function commercialEntitlementSnapshot(organizationId: string) {
   };
 }
 
-export async function commercialAccessSnapshot(organizationId: string) {
-  const policy = await commercialPolicySnapshot(organizationId);
+export async function commercialAccessSnapshot(organizationId: string, db: Prisma.TransactionClient = systemPrisma) {
+  const policy = await commercialPolicySnapshot(organizationId, db);
   const [branches, users, students] = await Promise.all([
-    systemPrisma.branch.count({ where: { organizationId, isActive: true } }),
-    systemPrisma.user.count({ where: { organizationId, isActive: true } }),
-    systemPrisma.studentProfile.count({ where: { organizationId, status: "ACTIVE" } }),
+    db.branch.count({ where: { organizationId, isActive: true } }),
+    db.user.count({ where: { organizationId, isActive: true } }),
+    db.studentProfile.count({ where: { organizationId, status: "ACTIVE" } }),
   ]);
   return { ...policy, usage: { branches, users, students } };
 }
@@ -156,6 +156,30 @@ export async function assertWithinCommercialLimit(
   if (limit === null || limit === undefined) return snapshot;
   if (snapshot.usage[limitKey] + increment <= limit) return snapshot;
   throw new AppError(409, "PLAN_LIMIT_REACHED", `Your subscription plan limit for ${limitKey} has been reached`);
+}
+
+/** Admission-only guard. Call using the same unextended, explicitly
+ * tenant-bound Serializable transaction that performs the account write.
+ * Existing inactive identities do not consume an active capacity slot.
+ * All student and teacher writers using this guard share the active user
+ * predicate; PostgreSQL SSI rejects conflicting concurrent admissions.
+ * Other usage-changing paths need their own migration before full coverage.
+ */
+export async function assertAdmissionCommercialCapacity(
+  tx: Prisma.TransactionClient,
+  organizationId: string,
+  increments: { users: 0 | 1; students: 0 | 1 },
+) {
+  if (!increments.users && !increments.students) return;
+  const snapshot = await commercialAccessSnapshot(organizationId, tx);
+  if (!snapshot.enforcementEnabled) return;
+  for (const key of ["users", "students"] as const) {
+    if (!increments[key]) continue;
+    const limit = snapshot.plan?.limits[key];
+    if (limit !== null && limit !== undefined && snapshot.usage[key] + increments[key] > limit) {
+      throw new AppError(409, "PLAN_LIMIT_REACHED", "Your subscription plan capacity has been reached");
+    }
+  }
 }
 
 export async function captureSaaSRazorpayPayment(payment: CapturedPayment, event: unknown) {
