@@ -252,6 +252,7 @@ router.post("/branches", async (req: AuthRequest, res) => {
       if (existingManager && !existingManager.isActive) {
         throw new AppError(409, "MANAGER_ACCOUNT_INACTIVE", "The manager account is inactive and cannot manage a new branch");
       }
+      await assertAdmissionCommercialCapacity(tx, req.auth!.organizationId, { users: !deferManagerProvisioning && !existingManager ? 1 : 0, students: 0, branches: branchData.isActive === false ? 0 : 1 });
       const created = await tx.branch.create({
         data: { ...branchData, organizationId: req.auth!.organizationId, isActive: branchData.isActive ?? true },
         select: { id: true },
@@ -353,6 +354,7 @@ router.post("/branches/:id/manager", async (req: AuthRequest, res) => {
     if (decision === "ALREADY_ASSIGNED") {
       return { manager: currentManagers[0]!, managerCreated: false, alreadyAssigned: true };
     }
+    if (decision === "CREATE_NEW") await assertAdmissionCommercialCapacity(tx, req.auth!.organizationId, { users: 1, students: 0 });
     const manager = decision === "ASSIGN_EXISTING" ? candidate! : await tx.user.create({
       data: {
         organizationId: req.auth!.organizationId,
@@ -410,20 +412,32 @@ router.post("/branches/:id/manager", async (req: AuthRequest, res) => {
   });
 });
 
+async function updateBranchWithCapacity(req: AuthRequest, input: Partial<z.infer<typeof branchInput>>) {
+  const organizationId = req.auth!.organizationId, id = String(req.params.id);
+  return retrySerializableWrite(() => prisma.$transaction(async tx => {
+    const existing = await tx.branch.findFirst({ where: { organizationId, id }, select: { id: true, isActive: true } });
+    if (!existing) throw new AppError(404, "BRANCH_NOT_FOUND", "Branch not found");
+    if (req.auth!.role === Role.BRANCH_ADMIN && !await tx.branchUser.findFirst({ where: { organizationId, userId: req.auth!.userId, branchId: existing.id }, select: { branchId: true } })) throw new AppError(403, "BRANCH_FORBIDDEN", "You do not have access to this branch");
+    if (input.isActive === true && !existing.isActive) await assertAdmissionCommercialCapacity(tx, organizationId, { users: 0, students: 0, branches: 1 });
+    return tx.branch.update({ where: { id: existing.id, organizationId }, data: input, select: branchSelect });
+  }, { isolationLevel: Prisma.TransactionIsolationLevel.Serializable }), { conflictCode: "BRANCH_UPDATE_CONFLICT" });
+}
 router.put("/branches/:id", async (req: AuthRequest, res) => {
   const input = branchInput.partial().parse(req.body);
-  const existing = await prisma.branch.findUnique({ where: { id: String(req.params.id) }, select: { id: true } });
-  if (!existing) throw new AppError(404, "BRANCH_NOT_FOUND", "Branch not found");
-  await requireBranchAccess(req, existing.id);
   try {
-    const data = await prisma.branch.update({ where: { id: existing.id }, data: input, select: branchSelect });
+    const data = await updateBranchWithCapacity(req, input);
     res.json({ data: branchWithLegacyLabels(data) });
   } catch (error) {
     if (isBranchCodeConflict(error)) throw branchCodeConflict();
     throw error;
   }
 });
-router.patch("/branches/:id/status", async (req: AuthRequest, res) => { const { isActive } = z.object({ isActive: z.boolean() }).parse(req.body); const existing = await prisma.branch.findUnique({ where: { id: String(req.params.id) }, select: { id: true } }); if (!existing) throw new AppError(404, "BRANCH_NOT_FOUND", "Branch not found"); await requireBranchAccess(req, existing.id); const data = await prisma.branch.update({ where: { id: existing.id }, data: { isActive }, select: branchSelect }); res.json({ data: branchWithLegacyLabels(data) }); });
+router.patch("/branches/:id/status", async (req: AuthRequest, res) => {
+  const input = z.object({ isActive: z.boolean() }).parse(req.body);
+  const data = await updateBranchWithCapacity(req, input);
+  res.json({ data: branchWithLegacyLabels(data) });
+});
+
 router.delete("/branches/:id", async (req: AuthRequest, res) => { const existing = await prisma.branch.findUnique({ where: { id: String(req.params.id) }, select: { id: true, _count: { select: { students: true, teachers: true, batches: true, teacherAllocations: true } } } }); if (!existing) throw new AppError(404, "BRANCH_NOT_FOUND", "Branch not found"); await requireBranchAccess(req, existing.id); if (existing._count.students || existing._count.teachers || existing._count.batches || existing._count.teacherAllocations) throw new AppError(409, "BRANCH_IN_USE", "Move students, teachers, batches and teacher allocations before deleting this branch"); await prisma.branch.delete({ where: { id: existing.id } }); res.status(204).send(); });
 
 router.get("/students", async (req: AuthRequest, res) => {
