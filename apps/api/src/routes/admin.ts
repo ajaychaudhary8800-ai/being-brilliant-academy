@@ -569,8 +569,8 @@ router.get("/teachers/assignable", async (req: AuthRequest, res) => {
   res.json({ data });
 });
 router.get("/teachers/:id", async (req: AuthRequest, res) => { const data = await prisma.teacherProfile.findUnique({ where: { id: String(req.params.id) }, select: teacherSelect }); if (!data) throw new AppError(404, "TEACHER_NOT_FOUND", "Teacher not found"); await requireBranchAccess(req, data.branch.id); res.json({ data: teacherWithLegacyBranch(data) }); });
-router.post("/teachers", async (req: AuthRequest, res) => {
-  const input = teacherInput.extend({ password: z.string().min(8).max(128) }).parse(req.body);
+const teacherCreateInput = teacherInput.extend({ password: z.string().min(8).max(128) });
+async function createTeacher(req: AuthRequest, input: z.infer<typeof teacherCreateInput>) {
   requireTeacherPhotoAccess(req, input.photoUrl); await requireValidTeacherBranch(req, input.branchId); const [subjectIds, specializationIds, passwordHash] = await Promise.all([validateTeacherSubjects(input.subjectIds), validateTeacherSpecializations(input.specializationIds), bcrypt.hash(input.password, 12)]);
   let data;
   try {
@@ -582,7 +582,45 @@ router.post("/teachers", async (req: AuthRequest, res) => {
       return tx.teacherProfile.findUniqueOrThrow({ where: { id: teacher.id }, select: teacherSelect });
     });
   } catch (error) { throw teacherDuplicateError(error) ?? error; }
-  res.status(201).json({ data: teacherWithLegacyBranch(data) });
+  return teacherWithLegacyBranch(data);
+}
+
+router.post("/teachers", async (req: AuthRequest, res) => {
+  res.status(201).json({ data: await createTeacher(req, teacherCreateInput.parse(req.body)) });
+});
+
+// Keep the same authorization, tenant-scoped writes, relation checks and
+// transactional account/profile creation as individual teacher admissions.
+const teacherImportMessages: Readonly<Record<string, string>> = {
+  BRANCH_FORBIDDEN: "You do not have access to this branch",
+  INVALID_TEACHER_BRANCH: "Select an active branch in this organization",
+  TEACHER_EMAIL_EXISTS: "A user already uses this email address",
+  TEACHER_EMPLOYEE_NO_EXISTS: "A teacher already uses this employee number",
+  TEACHER_MOBILE_EXISTS: "A user already uses this mobile number",
+  DUPLICATE_TEACHER: "A unique teacher value already exists",
+  DUPLICATE_SUBJECT_SELECTION: "Select each subject only once",
+  INVALID_SUBJECT_SELECTION: "New subject mappings must be active, confirmed and belong to this organization",
+  DUPLICATE_SPECIALIZATION_SELECTION: "Select each specialization only once",
+  INVALID_SPECIALIZATION_SELECTION: "New specialization mappings must be active, confirmed and belong to this organization",
+};
+router.post("/teachers/import", async (req: AuthRequest, res) => {
+  // Images are deliberately omitted from credential-bearing import files.
+  const rows = z.object({ rows: z.array(teacherCreateInput.omit({ photoUrl: true }).strict()).min(1).max(50) }).strict().parse(req.body).rows;
+  let createdCount = 0;
+  const errors: Array<{ row: number; message: string }> = [];
+  for (const [index, row] of rows.entries()) {
+    try {
+      await createTeacher(req, row);
+      createdCount++;
+    } catch (error) {
+      const known = error instanceof AppError ? error : teacherDuplicateError(error);
+      const message = known && known.status < 500 && Object.hasOwn(teacherImportMessages, known.code)
+        ? teacherImportMessages[known.code]
+        : "Unable to import this row; contact support";
+      errors.push({ row: index + 2, message });
+    }
+  }
+  res.status(errors.length ? 207 : 201).json({ data: { createdCount, errorCount: errors.length, errors } });
 });
 router.patch("/teachers/:id", async (req: AuthRequest, res) => {
   const input = teacherInput.partial().parse(req.body); requireTeacherPhotoAccess(req, input.photoUrl);
