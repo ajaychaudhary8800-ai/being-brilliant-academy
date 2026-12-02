@@ -185,15 +185,16 @@ export async function assertWithinCommercialLimit(
 export async function assertAdmissionCommercialCapacity(
   tx: Prisma.TransactionClient,
   organizationId: string,
-  increments: { users: 0 | 1; students: 0 | 1 },
+  increments: { users: 0 | 1; students: 0 | 1; branches?: 0 | 1 },
 ) {
-  if (!increments.users && !increments.students) return;
+  if (!increments.users && !increments.students && !increments.branches) return;
   const snapshot = await commercialAccessSnapshot(organizationId, tx);
   if (!snapshot.enforcementEnabled) return;
-  for (const key of ["users", "students"] as const) {
-    if (!increments[key]) continue;
+  for (const key of ["users", "students", "branches"] as const) {
+    const increment = increments[key] ?? 0;
+    if (!increment) continue;
     const limit = snapshot.plan?.limits[key];
-    if (limit !== null && limit !== undefined && snapshot.usage[key] + increments[key] > limit) {
+    if (limit !== null && limit !== undefined && snapshot.usage[key] + increment > limit) {
       throw new AppError(409, "PLAN_LIMIT_REACHED", "Your subscription plan capacity has been reached");
     }
   }
