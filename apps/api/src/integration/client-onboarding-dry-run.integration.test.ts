@@ -11,6 +11,8 @@ import { env } from "../config.js";
 import { errorHandler } from "../lib/http.js";
 import { systemPrisma } from "../lib/prisma.js";
 import admin from "../routes/admin.js";
+import attendance from "../routes/attendance.js";
+import attendanceLeaveEnforcement from "../routes/attendance-leave-enforcement.js";
 import organizationProvisioning from "../routes/organization-provisioning.js";
 
 const enabled = process.env.RUN_POSTGRES_INTEGRATION === "1";
@@ -118,6 +120,8 @@ test("real PostgreSQL completes the full client onboarding dry run to READY / 10
     const application = express();
     application.use(express.json());
     application.use("/api/v1", organizationProvisioning);
+    application.use("/api/v1/attendance", attendanceLeaveEnforcement);
+    application.use("/api/v1/attendance", attendance);
     application.use("/api/v1/admin", admin);
     application.use(errorHandler);
 
@@ -300,6 +304,58 @@ test("real PostgreSQL completes the full client onboarding dry run to READY / 10
     assert.equal(await systemPrisma.auditLog.count({
       where: { organizationId, action: "CLIENT_ONBOARDING_UPDATED" },
     }), 1);
+    // The existing tenant, branch admin and real JWT authentication are reused.
+    // This is an operational acceptance check, not another provisioning test.
+    const secondBranch = await systemPrisma.branch.create({
+      data: { organizationId: organizationId!, branchCode: "SECOND-" + suffix, branchName: "Second Campus" },
+    });
+    const teachers = [];
+    for (const [index, teacherBranch] of [branchId!, secondBranch.id].entries()) {
+      const user = await systemPrisma.user.create({
+        data: { organizationId: organizationId!, name: "Synthetic Teacher " + index, email: "teacher-" + index + "-" + suffix + "@example.test", passwordHash: "synthetic-hash-must-not-serialize", role: Role.TEACHER },
+      });
+      teachers.push(await systemPrisma.teacherProfile.create({
+        data: { organizationId: organizationId!, userId: user.id, employeeNo: "SYNTH-" + index + "-" + suffix, branchId: teacherBranch },
+      }));
+    }
+    const managerToken = jwt.sign(
+      { userId: managerUserId, role: Role.BRANCH_ADMIN, organizationId },
+      env.JWT_ACCESS_SECRET, { expiresIn: "5m" },
+    );
+    const endpoint = "/api/v1/attendance/teachers/records";
+    const makeRecord = (teacherId: string, date: string) => request(port, endpoint, tenantToken, {
+      method: "POST", body: { teacherId, date, status: "PRESENT", checkIn: date + "T03:30:00Z", checkOut: date + "T09:30:00Z" },
+    });
+    const local = await makeRecord(teachers[0]!.id, "2026-12-01");
+    const remote = await makeRecord(teachers[1]!.id, "2026-12-02");
+    assert.equal(local.status, 201, JSON.stringify(local.body));
+    assert.equal(remote.status, 201, JSON.stringify(remote.body));
+    const ownList = await request(port, endpoint, managerToken);
+    assert.equal(ownList.status, 200);
+    assert.deepEqual(ownList.body.data.map((row: any) => row.id), [local.body.data.id]);
+    assert.deepEqual(Object.keys(ownList.body.data[0].teacher.user).sort(), ["id", "name"]);
+    const allList = await request(port, endpoint, tenantToken);
+    assert.equal(allList.status, 200);
+    assert.equal(allList.body.data.length, 2);
+    assert.doesNotMatch(JSON.stringify(allList.body), /passwordHash|synthetic-hash-must-not-serialize/);
+    const rejectedReassignment = await request(port, endpoint + "/" + remote.body.data.id, managerToken, {
+      method: "PATCH", body: { teacherId: teachers[0]!.id },
+    });
+    assert.equal(rejectedReassignment.status, 403);
+    const rejectedTime = await request(port, endpoint + "/" + local.body.data.id, managerToken, {
+      method: "PATCH", body: { checkOut: "2026-12-01T03:00:00Z" },
+    });
+    assert.equal(rejectedTime.status, 422);
+    assert.equal(rejectedTime.body.error.code, "INVALID_TIMES");
+    const correction = await request(port, endpoint + "/" + local.body.data.id, managerToken, {
+      method: "PATCH", body: { checkOut: "2026-12-01T10:00:00Z" },
+    });
+    assert.equal(correction.status, 200);
+    const persistedRemote = await systemPrisma.teacherAttendance.findUniqueOrThrow({ where: { id: remote.body.data.id } });
+    assert.equal(persistedRemote.teacherId, teachers[1]!.id);
+    const persistedLocal = await systemPrisma.teacherAttendance.findUniqueOrThrow({ where: { id: local.body.data.id } });
+    assert.equal(persistedLocal.checkOut?.toISOString(), "2026-12-01T10:00:00.000Z");
+    console.log("V5_SCHOOL_TEACHER_ATTENDANCE_HTTP_POSTGRES=PASS");
   } finally {
     if (server) await new Promise<void>(resolve => server!.close(() => resolve()));
 
@@ -309,6 +365,8 @@ test("real PostgreSQL completes the full client onboarding dry run to READY / 10
       await systemPrisma.branchUser.deleteMany({ where: { organizationId } });
       await systemPrisma.session.deleteMany({ where: { organizationId } });
       await systemPrisma.auditLog.deleteMany({ where: { organizationId } });
+      await systemPrisma.teacherAttendance.deleteMany({ where: { organizationId } });
+      await systemPrisma.teacherProfile.deleteMany({ where: { organizationId } });
       await systemPrisma.branch.deleteMany({ where: { organizationId } });
       await systemPrisma.saaSSubscription.deleteMany({ where: { organizationId } });
       await systemPrisma.user.deleteMany({ where: { organizationId } });

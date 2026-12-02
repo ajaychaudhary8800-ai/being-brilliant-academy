@@ -37,6 +37,10 @@ The dry run proves the platform's required onboarding checks:
 - Training complete or not required.
 - Go-live approved.
 
+## School teacher attendance acceptance extension
+
+The test now also creates two synthetic teachers at two campuses of the provisioned tenant, records their attendance over authenticated HTTP using the attendance and leave-enforcement routers, and checks that a branch administrator sees only their assigned campus. It asserts that nested user responses expose only ID and name, an attempt to reassign an out-of-scope attendance record is denied, a partial time correction cannot create checkout-before-checkin, and an authorized correction persists in PostgreSQL. Fixture cleanup removes teacher attendance and teacher profiles before removing branches. These are synthetic API/database checks, not a live school UAT or browser acceptance. Evidence must come from successful exact-head CI; a committed test alone is not acceptance.
+
 ## What remains external
 
 This dry run intentionally does not pretend to prove infrastructure outside the application database:
