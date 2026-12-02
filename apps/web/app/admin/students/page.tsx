@@ -28,7 +28,7 @@ function Content() {
   const [meta, setMeta] = useState({ total: 0, page: 1, limit: 10, totalPages: 1 }), [page, setPage] = useState(1), [search, setSearch] = useState(""), [branch, setBranch] = useState(""), [batch, setBatch] = useState(""), [gender, setGender] = useState(""), [status, setStatus] = useState(""), [session, setSession] = useState(""), [sortBy, setSortBy] = useState("createdAt"), [sortOrder, setSortOrder] = useState("desc");
   const [loading, setLoading] = useState(true), [error, setError] = useState(""), [mode, setMode] = useState<"add" | "edit" | "delete" | null>(null), [selected, setSelected] = useState<Item | null>(null), [form, setForm] = useState<Form>(empty), [saving, setSaving] = useState(false), [notice, setNotice] = useState(""), [photoFile, setPhotoFile] = useState<File | null>(null), [photoError, setPhotoError] = useState("");
   const [selectedStudents, setSelectedStudents] = useState<Map<string, Item>>(new Map()), [bulkOpen, setBulkOpen] = useState(false), [selectionMessage, setSelectionMessage] = useState("");
-  const [importIssues, setImportIssues] = useState<StudentImportIssue[]>([]), [importing, setImporting] = useState(false);
+  const [importIssues, setImportIssues] = useState<StudentImportIssue[]>([]), [importing, setImporting] = useState(false), [importWarning, setImportWarning] = useState("");
   const importInFlight = useRef(false);
   const file = useRef<HTMLInputElement>(null);
   const selectAllRef = useRef<HTMLInputElement>(null);
@@ -65,7 +65,7 @@ function Content() {
     const selectedFile = input.files?.[0];
     if (!selectedFile || importInFlight.current) return;
     importInFlight.current = true;
-    setImporting(true); setImportIssues([]); setNotice(""); setError("");
+    setImporting(true); setImportIssues([]); setImportWarning(""); setNotice(""); setError("");
     try {
       const rows = await parseTabularFile(selectedFile);
       const invalid = validateStudentImportFile(rows);
@@ -78,7 +78,7 @@ function Content() {
       setNotice(`Confirmed ${result.confirmedRows}/${result.totalRows} rows: imported ${result.createdCount}; ${result.errorCount} failed.`);
       if (result.uncertainRows) {
         const pending = result.unsubmittedRows ? ` Rows ${result.unsubmittedRows.from}–${result.unsubmittedRows.to} were not submitted.` : "";
-        setError(`Rows ${result.uncertainRows.from}–${result.uncertainRows.to} could not be confirmed. Check student records before retrying those rows.${pending} Do not re-import the whole file.`);
+        setImportWarning(`Rows ${result.uncertainRows.from}–${result.uncertainRows.to} could not be confirmed. Check student records before retrying those rows.${pending} Do not re-import the whole file.`);
       }
       await load();
     } catch {
@@ -104,6 +104,7 @@ function Content() {
   const allowedGrades = chosenBatch?.coachingGrades?.length ? chosenBatch.coachingGrades : Array.from({length:12},(_,i)=>i+1);
   const tableHeaders = ["Admission", "Roll", "Student", `Branch / ${terms.course}`, terms.singular, "Session", "Mobile", "Status", "Actions"];
   return <div className="min-h-screen bg-slate-50 dark:bg-slate-950"><Sidebar/><main className="p-5 md:ml-64 md:p-10"><div className="mx-auto max-w-7xl"><header className="flex flex-wrap items-center justify-between gap-4"><div><p className="text-sm font-bold text-brand-700">{terms.institution.toUpperCase()} OPERATIONS</p><h1 className="text-3xl font-bold">Student Management</h1><p className="text-sm text-slate-500">Admissions, relationships, records and exports.</p></div><div className="flex flex-wrap gap-2"><input ref={file} type="file" accept=".xlsx,.csv,.json" hidden onChange={importStudents}/><button onClick={() => file.current?.click()} className="btn" disabled={importing}>{importing ? <Loader2 size={16} className="animate-spin"/> : <Upload size={16}/>} {importing ? "Importing…" : "Import Students"}</button><button onClick={() => void download("excel")} className="btn"><Download size={16}/>Excel</button><button onClick={() => void download("pdf")} className="btn"><FileDown size={16}/>PDF</button><button onClick={() => open("add")} className="btn bg-brand-700 text-white"><Plus size={17}/>Add Student</button></div></header>{notice && <p className="mt-4 rounded-xl bg-emerald-50 p-3 text-sm text-emerald-700" role="status">{notice}</p>}{error && <p className="mt-4 rounded-xl bg-red-50 p-3 text-sm text-red-700" role="alert">{error}</p>}
+    {importWarning && <p className="mt-4 rounded-xl bg-amber-50 p-3 text-sm text-amber-900" role="alert">{importWarning}</p>}
     {importIssues.length > 0 && <section className="mt-4 rounded-xl border border-amber-200 bg-amber-50 p-4 text-sm text-amber-900" aria-label="Student import row errors">
       <h2 className="font-bold">Rows needing correction</h2>
       <p className="mt-1">Correct and import only these failed rows. Do not resubmit students already imported.</p>
