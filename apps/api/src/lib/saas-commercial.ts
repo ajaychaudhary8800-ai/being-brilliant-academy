@@ -175,8 +175,8 @@ export async function assertWithinCommercialLimit(
   throw new AppError(409, "PLAN_LIMIT_REACHED", `Your subscription plan limit for ${limitKey} has been reached`);
 }
 
-/** Admission-only guard. Call using the same unextended, explicitly
- * tenant-bound Serializable transaction that performs the account write.
+/** Capacity guard. Call using the same tenant-scoped, explicitly
+ * tenant-bound Serializable transaction that performs the account or branch write.
  * Existing inactive identities do not consume an active capacity slot.
  * All student and teacher writers using this guard share the active user
  * predicate; PostgreSQL SSI rejects conflicting concurrent admissions.
