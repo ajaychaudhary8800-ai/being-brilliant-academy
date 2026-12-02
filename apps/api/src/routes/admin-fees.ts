@@ -5,6 +5,7 @@ import { z } from "zod";
 import { requireRequestedBranch } from "../lib/branch-policy.js";
 import { assertFeeCanBeDeleted, assertFinanceBranchAccess, assertPaidFeeIdentityUnchanged, assertPaymentWithinAuthoritativeBalance, feeStatus, isSerializableConflict, safeFinanceAuditMetadata } from "../lib/finance-integrity.js";
 import { AppError } from "../lib/http.js";
+import { renderFeePdf } from "../lib/fee-pdf.js";
 import { financeOperationsSummary } from "../lib/fee-reporting.js";
 import { institutionCalendarDate, institutionDateRange, institutionDayRange, parseInstitutionDateTimeOrInstant } from "../lib/institution-time.js";
 import { prisma } from "../lib/prisma.js";
@@ -90,11 +91,17 @@ router.get("/fees/reports", async (req: AuthRequest, res) => {
   res.json({ data: { totalPaise: report.grossCollectedPaise, grossCollectedPaise: report.grossCollectedPaise, refundsPaise: report.refundsPaise, reversalsPaise: report.reversalsPaise, netEffectiveCollectionPaise: report.netEffectiveCollectionPaise } });
 });
 router.get("/fees/export", async (req: AuthRequest, res) => {
-  const query = z.object({ format: z.enum(["pdf", "excel"]), from: z.coerce.date(), to: z.coerce.date() }).parse(req.query), fee = await branchWhere(req);
-  const rows = await prisma.feePayment.findMany({ where: { paymentDate: { gte: query.from, lte: query.to }, fee }, include: { fee: { include: { student: { include: { user: true } }, branch: true } } }, orderBy: { paymentDate: "asc" } });
-  const data = rows.map(item => [item.paymentDate.toISOString().slice(0, 10), item.receiptNumber, item.fee.student.user.name, item.fee.student.admissionNo, item.fee.branch.branchName, item.amountPaise / 100, item.paymentMode, item.transactionId ?? ""]);
+  const query = z.object({ format: z.enum(["pdf", "excel"]), from: z.string().regex(/^\d{4}-\d{2}-\d{2}$/), to: z.string().regex(/^\d{4}-\d{2}-\d{2}$/), branchId: z.string().cuid().optional() }).strict().parse(req.query);
+  const fee = await branchWhere(req, query.branchId), timeZone = await organizationTimezone(req);
+  const range = institutionDateRange(query.from, query.to, timeZone);
+  const rows = await prisma.feePayment.findMany({
+    where: { organizationId: req.auth!.organizationId, paymentDate: { gte: range.start, lt: range.endExclusive }, fee },
+    select: { paymentDate: true, receiptNumber: true, amountPaise: true, paymentMode: true, transactionId: true, fee: { select: { student: { select: { admissionNo: true, user: { select: { name: true } } } }, branch: { select: { branchName: true } } } } },
+    orderBy: [{ paymentDate: "asc" }, { id: "asc" }],
+  });
+  const data = rows.map(item => [institutionCalendarDate(item.paymentDate, timeZone), item.receiptNumber, item.fee.student.user.name, item.fee.student.admissionNo, item.fee.branch.branchName, item.amountPaise / 100, item.paymentMode, item.transactionId ?? ""]);
   if (query.format === "excel") { const xml = `<?xml version="1.0"?><Workbook xmlns="urn:schemas-microsoft-com:office:spreadsheet" xmlns:ss="urn:schemas-microsoft-com:office:spreadsheet"><Worksheet ss:Name="Collections"><Table>${[["Date", "Receipt", "Student", "Admission", "Branch", "Amount", "Mode", "Transaction"], ...data].map(row => `<Row>${row.map(value => `<Cell><Data ss:Type="String">${String(value).replace(/&/g, "&amp;").replace(/</g, "&lt;")}</Data></Cell>`).join("")}</Row>`).join("")}</Table></Worksheet></Workbook>`; res.set({ "Content-Type": "application/vnd.ms-excel", "Content-Disposition": "attachment; filename=fee-collections.xls" }).send(xml); return; }
-  sendPdf(res, "Fee Collection Report", data.map(row => row.join(" | ")), "fee-collections.pdf");
+  sendPdf(res, "Fee Collection Report (gross receipts)", data.map(row => row.join(" | ")), "fee-collections.pdf");
 });
 router.get("/fees/student/:studentId/ledger", async (req: AuthRequest, res) => {
   const studentId = String(req.params.studentId);
@@ -218,7 +225,6 @@ router.delete("/fees/:id", allow(Role.SUPER_ADMIN, Role.BRANCH_ADMIN), async (re
 });
 
 function sendPdf(res: any, title: string, lines: string[], file: string) {
-  const content = [title, ...lines].slice(0, 45).map((line, index) => `BT /F1 10 Tf 40 ${800 - index * 18} Td (${line.replace(/[()\\]/g, "\\$&")}) Tj ET`).join("\n"), objects = ["<< /Type /Catalog /Pages 2 0 R >>", "<< /Type /Pages /Kids [3 0 R] /Count 1 >>", "<< /Type /Page /Parent 2 0 R /MediaBox [0 0 595 842] /Resources << /Font << /F1 5 0 R >> >> /Contents 4 0 R >>", `<< /Length ${Buffer.byteLength(content)} >>\nstream\n${content}\nendstream`, "<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica >>"];
-  let pdf = "%PDF-1.4\n"; const offsets = [0]; objects.forEach((object, index) => { offsets.push(Buffer.byteLength(pdf)); pdf += `${index + 1} 0 obj\n${object}\nendobj\n`; }); const xref = Buffer.byteLength(pdf); pdf += `xref\n0 6\n0000000000 65535 f \n${offsets.slice(1).map(offset => `${String(offset).padStart(10, "0")} 00000 n `).join("\n")}\ntrailer << /Size 6 /Root 1 0 R >>\nstartxref\n${xref}\n%%EOF`; res.set({ "Content-Type": "application/pdf", "Content-Disposition": `attachment; filename=${file}` }).send(Buffer.from(pdf));
+  res.set({ "Content-Type": "application/pdf", "Content-Disposition": `attachment; filename=${file}` }).send(renderFeePdf(title, lines));
 }
 export default router;
