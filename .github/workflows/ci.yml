@@ -106,6 +106,8 @@ jobs:
         run: node --experimental-strip-types --test scripts/schoolos-v5-tabular-credentials.test.mjs
       - name: Verify complete class attendance roster and pagination safeguards
         run: node --experimental-strip-types --test scripts/schoolos-v5-attendance-roster.test.mjs
+      - name: Verify bounded student file import and uncertain write handling
+        run: node --experimental-strip-types --test scripts/schoolos-v5-bounded-student-import.test.mjs
       - name: Validate Playwright suite discovery
         run: pnpm exec playwright test --list
       - run: pnpm --filter @bba/api prisma:generate
