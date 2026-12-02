@@ -97,9 +97,16 @@ router.get("/fees/export", async (req: AuthRequest, res) => {
   sendPdf(res, "Fee Collection Report", data.map(row => row.join(" | ")), "fee-collections.pdf");
 });
 router.get("/fees/student/:studentId/ledger", async (req: AuthRequest, res) => {
-  const studentId = String(req.params.studentId), student = await prisma.studentProfile.findUnique({ where: { id: studentId }, select: { branchId: true } });
-  if (!student) throw new AppError(404, "STUDENT_NOT_FOUND", "Student not found"); await access(req, student.branchId);
-  res.json({ data: (await prisma.fee.findMany({ where: { studentId }, select, orderBy: { dueDate: "desc" } })).map(decorate) });
+  const studentId = String(req.params.studentId);
+  const organizationId = req.auth!.organizationId;
+  const student = await prisma.studentProfile.findFirst({ where: { id: studentId, organizationId }, select: { branchId: true } });
+  if (!student) throw new AppError(404, "STUDENT_NOT_FOUND", "Student not found");
+  const allowed = await assignedBranchIds(req);
+  assertFinanceBranchAccess(req.auth!.role, allowed, student.branchId);
+  // A transferred student may have historical fees in another branch.
+  // Current placement access alone never authorizes those financial records.
+  const feeScope = requireRequestedBranch(req.auth!.role, allowed);
+  res.json({ data: (await prisma.fee.findMany({ where: { organizationId, studentId, ...feeScope }, select, orderBy: { dueDate: "desc" } })).map(decorate) });
 });
 router.get("/fees", async (req: AuthRequest, res) => {
   const query = z.object({ page: z.coerce.number().int().positive().default(1), limit: z.coerce.number().int().min(1).max(100).default(20), search: z.string().trim().optional(), branchId: z.string().cuid().optional(), courseId: z.string().cuid().optional(), batchId: z.string().cuid().optional(), studentId: z.string().cuid().optional(), status: z.nativeEnum(FeeStatus).optional(), sortBy: z.enum(["feeHead", "totalPaise", "amountPaidPaise", "dueDate", "status", "createdAt"]).default("createdAt"), sortOrder: z.enum(["asc", "desc"]).default("desc") }).parse(req.query);
