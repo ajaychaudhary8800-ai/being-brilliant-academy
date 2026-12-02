@@ -104,6 +104,8 @@ jobs:
         run: node --test scripts/schoolos-v5-public-browser-navigation-diagnostics.test.mjs
       - name: Verify tabular import credential fidelity
         run: node --experimental-strip-types --test scripts/schoolos-v5-tabular-credentials.test.mjs
+      - name: Verify complete class attendance roster and pagination safeguards
+        run: node --experimental-strip-types --test scripts/schoolos-v5-attendance-roster.test.mjs
       - name: Validate Playwright suite discovery
         run: pnpm exec playwright test --list
       - run: pnpm --filter @bba/api prisma:generate
