@@ -58,3 +58,16 @@ test("payment history is a paginated branch-scoped read model with immutable off
   assert.match(endpoint, /offsets:/);
   assert.match(endpoint, /meta: \{ total, page: query\.page, limit: query\.limit, totalPages:/);
 });
+
+
+test("student ledger scopes both the current student and historical fee records", () => {
+  const start = source.indexOf('router.get("/fees/student/:studentId/ledger"');
+  const endpoint = source.slice(start, source.indexOf('router.get("/fees"', start));
+  assert.match(endpoint, /const organizationId = req\.auth!\.organizationId/);
+  assert.match(endpoint, /studentProfile\.findFirst\(\{ where: \{ id: studentId, organizationId \}/);
+  assert.match(endpoint, /const allowed = await assignedBranchIds\(req\)/);
+  assert.match(endpoint, /assertFinanceBranchAccess\(req\.auth!\.role, allowed, student\.branchId\)/);
+  assert.match(endpoint, /const feeScope = requireRequestedBranch\(req\.auth!\.role, allowed\)/);
+  assert.match(endpoint, /fee\.findMany\(\{ where: \{ organizationId, studentId, \.\.\.feeScope \}/);
+  assert.doesNotMatch(endpoint, /where: \{ studentId \}/);
+});
