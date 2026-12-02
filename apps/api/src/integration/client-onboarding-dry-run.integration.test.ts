@@ -459,6 +459,68 @@ test("real PostgreSQL completes the full client onboarding dry run to READY / 10
     assert.equal(report.body.data.grossCollectedPaise, 40000);
     assert.equal(report.body.data.netEffectiveCollectionPaise, 40000);
     console.log("V5_SCHOOL_FEE_COLLECTION_HTTP_POSTGRES=PASS");
+
+    // Reuse the paid fee to check institution-calendar export and the
+    // historical ledger after a real academic transfer to another campus.
+    const receipt = ledger.body.data[0].payments[0].receiptNumber as string;
+    assert.ok(receipt);
+    const exportCollection = (token: string, requestedBranch: string, format: "excel" | "pdf", date = attendanceDate) =>
+      fetch("http://127.0.0.1:" + port + "/api/v1/admin/fees/export?" + new URLSearchParams({ from: date, to: date, branchId: requestedBranch, format }), {
+        headers: { Authorization: "Bearer " + token },
+      });
+    for (const format of ["excel", "pdf"] as const) {
+      const exportResponse = await exportCollection(schoolManagerToken, branchId!, format);
+      assert.equal(exportResponse.status, 200);
+      assert.match(exportResponse.headers.get("content-type") ?? "", format === "pdf" ? /application\/pdf/ : /application\/vnd\.ms-excel/);
+      const exported = await exportResponse.text();
+      assert.ok(exported.includes(receipt), "same-day export must include the actual collected receipt");
+      assert.ok(exported.includes(attendanceDate), "export must show the institution calendar date");
+    }
+    const deniedExport = await exportCollection(schoolManagerToken, secondBranch.id, "excel");
+    assert.equal(deniedExport.status, 403);
+    const tomorrow = new Date(schoolSession.startsAt.getTime() + 86400000).toISOString().slice(0, 10);
+    const excluded = await exportCollection(schoolManagerToken, branchId!, "excel", tomorrow);
+    assert.equal(excluded.status, 200);
+    assert.ok(!(await excluded.text()).includes(receipt), "another day's export must exclude the receipt");
+
+    const destinationUser = await systemPrisma.user.create({
+      data: { organizationId: organizationId!, role: Role.BRANCH_ADMIN, name: "Synthetic Destination Manager", email: "destination-manager-" + suffix + "@example.test", passwordHash: "integration-only-invalid-login" },
+    });
+    await systemPrisma.branchUser.create({ data: { organizationId: organizationId!, branchId: secondBranch.id, userId: destinationUser.id } });
+    const destinationToken = jwt.sign({ userId: destinationUser.id, role: Role.BRANCH_ADMIN, organizationId }, env.JWT_ACCESS_SECRET, { expiresIn: "10m" });
+    const destinationCourse = await systemPrisma.course.create({ data: {
+      organizationId: organizationId!, branchId: secondBranch.id, title: "Class 6", slug: slug + "-destination",
+      courseCode: "SCH-DEST-" + suffix, fullDescription: "Synthetic transfer acceptance", regularPricePaise: 0,
+    } });
+    const destinationBatch: { id: string } = await systemPrisma.batch.create({ data: {
+      organizationId: organizationId!, branchId: secondBranch.id, courseId: destinationCourse.id,
+      name: "Class 6 B", code: "SCH-DEST-" + suffix, academicSession: schoolSession.name,
+      academicSessionId: schoolSession.id, startsAt: schoolSession.startsAt, capacity: 50, teacherId: teachers[1]!.id,
+    } });
+    const studentId = first.studentIds[0]!;
+    const transfer = await request(port, "/api/v1/admin/students/" + studentId + "/academic-transitions", schoolAdminToken, { method: "POST", body: {
+      type: "TRANSFERRED", targetBatchId: destinationBatch.id, effectiveDate: tomorrow, rollNo: "1", reason: "Synthetic school branch transfer",
+    } });
+    assert.equal(transfer.status, 201, JSON.stringify(transfer.body));
+    const destinationFee = await request(port, "/api/v1/admin/fees", destinationToken, { method: "POST", body: {
+      studentId, branchId: secondBranch.id, batchId: destinationBatch.id, courseId: destinationCourse.id,
+      feeHead: "Synthetic Destination Tuition", totalPaise: 50000, dueDate: tomorrow,
+    } });
+    assert.equal(destinationFee.status, 201, JSON.stringify(destinationFee.body));
+    const ledgerPath = "/api/v1/admin/fees/student/" + studentId + "/ledger";
+    const destinationLedger = await request(port, ledgerPath, destinationToken);
+    assert.equal(destinationLedger.status, 200);
+    assert.deepEqual(destinationLedger.body.data.map((row: any) => row.id), [destinationFee.body.data.id]);
+    assert.ok(!JSON.stringify(destinationLedger.body).includes(receipt), "destination manager must not receive historical branch receipts");
+    const fullLedger = await request(port, ledgerPath, schoolAdminToken);
+    assert.equal(fullLedger.status, 200);
+    assert.deepEqual(new Set(fullLedger.body.data.map((row: any) => row.id)), new Set([fee.body.data.id, destinationFee.body.data.id]));
+    const sourceLedger = await request(port, ledgerPath, schoolManagerToken);
+    assert.equal(sourceLedger.status, 403, "source-only manager cannot access the current student ledger");
+    const persistedFee = await systemPrisma.fee.findUniqueOrThrow({ where: { id: fee.body.data.id } });
+    assert.equal(persistedFee.branchId, branchId, "transfer must not rewrite historical fee ownership");
+    assert.equal(persistedFee.amountPaidPaise, 40000);
+    console.log("V5_SCHOOL_FEE_EXPORT_AND_TRANSFER_SCOPE_HTTP_POSTGRES=PASS");
   } finally {
     if (server) await new Promise<void>(resolve => server!.close(() => resolve()));
 
@@ -471,6 +533,13 @@ test("real PostgreSQL completes the full client onboarding dry run to READY / 10
       await systemPrisma.attendance.deleteMany({ where: { organizationId } });
       await systemPrisma.feePayment.deleteMany({ where: { organizationId } });
       await systemPrisma.fee.deleteMany({ where: { organizationId } });
+      await systemPrisma.$transaction(async tx => {
+        // Same isolated-test-only immutable history cleanup used by the
+        // existing academic placement integration suite.
+        await tx.$executeRawUnsafe('ALTER TABLE "StudentAcademicTransition" DISABLE TRIGGER "StudentAcademicTransition_immutable"');
+        await tx.studentAcademicTransition.deleteMany({ where: { organizationId } });
+        await tx.$executeRawUnsafe('ALTER TABLE "StudentAcademicTransition" ENABLE TRIGGER "StudentAcademicTransition_immutable"');
+      });
       await systemPrisma.studentAcademicEnrollment.deleteMany({ where: { organizationId } });
       await systemPrisma.studentProfile.deleteMany({ where: { organizationId } });
       await systemPrisma.batch.deleteMany({ where: { organizationId } });
