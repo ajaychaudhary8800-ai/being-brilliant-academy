@@ -644,7 +644,17 @@ router.patch("/teachers/:id", async (req: AuthRequest, res) => {
     }
   }
   let data;
-  try { data = await prisma.$transaction(async tx => {
+  try { data = await retrySerializableWrite(() => prisma.$transaction(async tx => {
+    const organizationId = req.auth!.organizationId;
+    const current = await tx.teacherProfile.findFirst({ where: { organizationId, id: existing.id }, select: { userId: true, branchId: true, user: { select: { isActive: true } } } });
+    if (!current) throw new AppError(404, "TEACHER_NOT_FOUND", "Teacher not found");
+    if (current.branchId !== existing.branchId || current.userId !== existing.userId) throw new AppError(409, "TEACHER_RECORD_CHANGED", "Teacher record changed; reload and try again");
+    if (req.auth!.role === Role.BRANCH_ADMIN && !await tx.branchUser.findFirst({ where: { organizationId, userId: req.auth!.userId, branchId: current.branchId }, select: { branchId: true } })) throw new AppError(403, "BRANCH_FORBIDDEN", "You do not have access to this branch");
+    if (input.branchId && input.branchId !== current.branchId) {
+      if (req.auth!.role === Role.BRANCH_ADMIN && !await tx.branchUser.findFirst({ where: { organizationId, userId: req.auth!.userId, branchId: input.branchId }, select: { branchId: true } })) throw new AppError(403, "BRANCH_FORBIDDEN", "You do not have access to this branch");
+      if (!await tx.branch.findFirst({ where: { organizationId, id: input.branchId, isActive: true }, select: { id: true } })) throw new AppError(422, "INVALID_TEACHER_BRANCH", "Select an active branch in this organization");
+    }
+    if (input.isActive === true && !current.user.isActive) await assertAdmissionCommercialCapacity(tx, organizationId, { users: 1, students: 0 });
     await tx.user.update({ where: { id: existing.userId }, data: { ...(input.name ? { name: input.name } : {}), ...(input.email ? { email: input.email } : {}), ...(input.mobile !== undefined ? { phone: input.mobile } : {}), ...(input.photoUrl !== undefined ? { avatarUrl: input.photoUrl } : {}), ...(input.isActive !== undefined ? { isActive: input.isActive } : {}), ...(input.password ? { passwordHash: await bcrypt.hash(input.password, 12) } : {}) } });
     if (subjectIds !== undefined && subjectSync) {
       if (subjectSync.removeSubjectIds.length) await tx.teacherSubject.deleteMany({ where: { teacherId: existing.id, subjectId: { in: subjectSync.removeSubjectIds } } });
@@ -653,11 +663,22 @@ router.patch("/teachers/:id", async (req: AuthRequest, res) => {
     }
     if (specializationIds) { await tx.teacherSpecialization.deleteMany({ where: { teacherId: existing.id, specializationId: { notIn: specializationIds } } }); if (specializationIds.length) await tx.teacherSpecialization.createMany({ data: specializationIds.map(specializationId => ({ organizationId: req.auth!.organizationId, teacherId: existing.id, specializationId })), skipDuplicates: true }); }
     return tx.teacherProfile.update({ where: { id: existing.id }, data: { ...(input.employeeNo ? { employeeNo: input.employeeNo } : {}), ...(input.qualification !== undefined ? { qualification: input.qualification } : {}), ...(input.specialization !== undefined ? { specialization: input.specialization } : {}), ...(input.maxPeriodsPerDay !== undefined ? { maxPeriodsPerDay: input.maxPeriodsPerDay } : {}), ...(input.maxPeriodsPerWeek !== undefined ? { maxPeriodsPerWeek: input.maxPeriodsPerWeek } : {}), ...(input.branchId ? { branchId: input.branchId } : {}) }, select: teacherSelect });
-  }); } catch (error) { throw teacherDuplicateError(error) ?? error; }
+  }, { isolationLevel: Prisma.TransactionIsolationLevel.Serializable })); } catch (error) { throw teacherDuplicateError(error) ?? error; }
   if (input.photoUrl !== undefined && input.photoUrl !== existing.user.avatarUrl) await deleteUnusedTeacherPhoto(req.auth!.organizationId, existing.user.avatarUrl).catch(error => logger.warn({ err: error, teacherId: existing.id }, "Unable to remove replaced teacher photo"));
   res.json({ data: teacherWithLegacyBranch(data) });
 });
-router.patch("/teachers/:id/status", async (req: AuthRequest, res) => { const { isActive } = z.object({ isActive: z.boolean() }).parse(req.body); const teacher = await prisma.teacherProfile.findUnique({ where: { id: String(req.params.id) }, select: { userId: true, branchId: true } }); if (!teacher) throw new AppError(404, "TEACHER_NOT_FOUND", "Teacher not found"); await requireBranchAccess(req, teacher.branchId); await prisma.user.update({ where: { id: teacher.userId }, data: { isActive } }); res.status(204).send(); });
+router.patch("/teachers/:id/status", async (req: AuthRequest, res) => {
+  const { isActive } = z.object({ isActive: z.boolean() }).parse(req.body);
+  const organizationId = req.auth!.organizationId;
+  await retrySerializableWrite(() => prisma.$transaction(async tx => {
+    const teacher = await tx.teacherProfile.findFirst({ where: { organizationId, id: String(req.params.id) }, select: { userId: true, branchId: true, user: { select: { isActive: true } } } });
+    if (!teacher) throw new AppError(404, "TEACHER_NOT_FOUND", "Teacher not found");
+    if (req.auth!.role === Role.BRANCH_ADMIN && !await tx.branchUser.findFirst({ where: { organizationId, userId: req.auth!.userId, branchId: teacher.branchId }, select: { branchId: true } })) throw new AppError(403, "BRANCH_FORBIDDEN", "You do not have access to this branch");
+    if (isActive && !teacher.user.isActive) await assertAdmissionCommercialCapacity(tx, organizationId, { users: 1, students: 0 });
+    await tx.user.update({ where: { id: teacher.userId, organizationId }, data: { isActive } });
+  }, { isolationLevel: Prisma.TransactionIsolationLevel.Serializable }));
+  res.status(204).send();
+});
 router.delete("/teachers/:id", async (req: AuthRequest, res) => { const teacher = await prisma.teacherProfile.findUnique({ where: { id: String(req.params.id) }, select: { id: true, userId: true, branchId: true, user: { select: { avatarUrl: true } }, _count: { select: { allocations: true, duties: true, substitutionsAsOriginal: true, substitutionsAsSubstitute: true, timetables: true, homeworks: true, examinations: true } } } }); if (!teacher) throw new AppError(404, "TEACHER_NOT_FOUND", "Teacher not found"); await requireBranchAccess(req, teacher.branchId); if (Object.values(teacher._count).some(Boolean)) throw new AppError(409, "TEACHER_HAS_ACADEMIC_HISTORY", "Deactivate this teacher; academic schedules, allocations, duties or substitutions reference the profile"); await prisma.$transaction([prisma.teacherProfile.delete({ where: { id: teacher.id } }), prisma.user.delete({ where: { id: teacher.userId } })]); await deleteUnusedTeacherPhoto(req.auth!.organizationId, teacher.user.avatarUrl).catch(error => logger.warn({ err: error, teacherId: teacher.id }, "Unable to remove deleted teacher photo")); res.status(204).send(); });
 
 export default router;
