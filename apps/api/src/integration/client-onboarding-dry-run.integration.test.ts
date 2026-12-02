@@ -635,6 +635,45 @@ test("real PostgreSQL completes the full client onboarding dry run to READY / 10
     assert.equal(await systemPrisma.user.count({ where: { organizationId, isActive: true } }), activeUsers + 1);
     assert.equal(await systemPrisma.studentProfile.count({ where: { organizationId, status: "ACTIVE" } }), activeStudents);
     console.log("V5_SCHOOL_REACTIVATION_COMMERCIAL_CAPACITY_HTTP_POSTGRES=PASS");
+
+    // This fixture owns two active branches and has no free active-user
+    // capacity. Exercise deferred setup without sending real setup emails.
+    const branchAdmission = {
+      branchCode: "CAPACITY-" + suffix, branchName: "Synthetic Capacity Branch",
+      address: "Synthetic test address", city: "Test City", state: "Test State",
+      pincode: "201001", phone: "9999999999", email: "branch-capacity-" + suffix + "@example.test",
+      openingDate: tomorrow, deferManagerProvisioning: true,
+    };
+    const branchDenied = await request(port, "/api/v1/admin/branches", schoolAdminToken, { method: "POST", body: branchAdmission });
+    assert.equal(branchDenied.status, 409, JSON.stringify(branchDenied.body));
+    assert.equal(branchDenied.body.error.code, "PLAN_LIMIT_REACHED");
+    assert.equal(await systemPrisma.branch.count({ where: { organizationId, branchCode: branchAdmission.branchCode } }), 0);
+    const dormantBranch = await request(port, "/api/v1/admin/branches", schoolAdminToken, { method: "POST", body: { ...branchAdmission, isActive: false } });
+    assert.equal(dormantBranch.status, 201, JSON.stringify(dormantBranch.body));
+    const dormantBranchPath = "/api/v1/admin/branches/" + dormantBranch.body.data.id;
+    for (const [method, path] of [["PUT", dormantBranchPath], ["PATCH", dormantBranchPath + "/status"]] as const) {
+      const denied = await request(port, path, schoolAdminToken, { method, body: { isActive: true } });
+      assert.equal(denied.status, 409);
+      assert.equal(denied.body.error.code, "PLAN_LIMIT_REACHED");
+    }
+    assert.equal((await systemPrisma.branch.findUniqueOrThrow({ where: { id: dormantBranch.body.data.id } })).isActive, false);
+    // Raise only the isolated fixture plan's branch limit. The branch slot
+    // is now available, but the new manager would exceed active-user capacity.
+    await systemPrisma.saaSPlan.update({ where: { code: planCode }, data: { limits: { branches: 3, users: activeUsers + 1, students: activeStudents } } });
+    const newManager = { managerName: "Synthetic New Manager", managerEmail: "capacity-manager-" + suffix + "@example.test" };
+    const atomicDenied = await request(port, "/api/v1/admin/branches", schoolAdminToken, { method: "POST", body: { ...branchAdmission, branchCode: "ATOMIC-" + suffix, deferManagerProvisioning: false, ...newManager } });
+    assert.equal(atomicDenied.status, 409);
+    assert.equal(atomicDenied.body.error.code, "PLAN_LIMIT_REACHED");
+    assert.equal(await systemPrisma.branch.count({ where: { organizationId, branchCode: "ATOMIC-" + suffix } }), 0);
+    assert.equal(await systemPrisma.user.count({ where: { organizationId, email: newManager.managerEmail } }), 0);
+    assert.equal((await request(port, dormantBranchPath + "/status", schoolAdminToken, { method: "PATCH", body: { isActive: true } })).status, 200);
+    const appointment = await request(port, dormantBranchPath + "/manager", schoolAdminToken, { method: "POST", body: newManager });
+    assert.equal(appointment.status, 409, JSON.stringify(appointment.body));
+    assert.equal(appointment.body.error.code, "PLAN_LIMIT_REACHED");
+    assert.equal(await systemPrisma.user.count({ where: { organizationId, email: newManager.managerEmail } }), 0);
+    assert.equal((await request(port, dormantBranchPath, schoolAdminToken, { method: "PUT", body: { isActive: true } })).status, 200);
+    assert.equal(await systemPrisma.branch.count({ where: { organizationId, isActive: true } }), 3);
+    console.log("V5_SCHOOL_BRANCH_COMMERCIAL_CAPACITY_HTTP_POSTGRES=PASS");
   } finally {
     if (server) await new Promise<void>(resolve => server!.close(() => resolve()));
 
