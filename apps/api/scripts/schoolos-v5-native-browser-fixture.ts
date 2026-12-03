@@ -51,9 +51,6 @@ async function main() {
   const adminEmail = "admin-" + suffix + "@example.test", adminPassword = crypto.randomUUID();
   const passwordHash = await bcrypt.hash(adminPassword, 12);
   const now = new Date();
-  const year = now.getUTCMonth() >= 3 ? now.getUTCFullYear() : now.getUTCFullYear() - 1;
-  const start = new Date(Date.UTC(year, 3, 1)), end = new Date(Date.UTC(year + 1, 2, 31));
-  const academicSession = String(year) + "-" + String(year + 1).slice(-2);
   const fixture = await db.$transaction(async tx => {
     const organization = await tx.organization.create({ data: {
       slug, name: "Synthetic Browser School", email: adminEmail, groupLabelType: "SECTION",
@@ -61,7 +58,10 @@ async function main() {
       subscriptionEndsAt: new Date(Date.now() + 30 * 86400000), settings: {},
     } });
     const organizationId = organization.id;
-    const session = await tx.academicSession.create({ data: { organizationId, name: academicSession, startsAt: start, endsAt: end, isCurrent: true } });
+    // Organization insertion already creates the current academic session via
+    // the canonical database trigger. Reuse that authoritative record.
+    const session = await tx.academicSession.findFirstOrThrow({ where: { organizationId, isCurrent: true, isArchived: false } });
+    const academicSession = session.name, start = session.startsAt;
     await tx.user.create({ data: { organizationId, name: "Synthetic Browser Admin", email: adminEmail, passwordHash, role: "SUPER_ADMIN", emailVerifiedAt: now } });
     const branch = await tx.branch.create({ data: { organizationId, branchCode: "NATIVE", branchName: "Synthetic Campus" } });
     const course = await tx.course.create({ data: { organizationId, branchId: branch.id, title: "Class 8", slug: slug + "-class-8", courseCode: "NATIVE-" + suffix, fullDescription: "Synthetic local browser acceptance", regularPricePaise: 0 } });
