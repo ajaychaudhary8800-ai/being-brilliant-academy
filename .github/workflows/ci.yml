@@ -168,7 +168,7 @@ jobs:
           pnpm --filter @bba/api exec tsx scripts/schoolos-v5-native-browser-fixture.ts seed
           NODE_ENV=production HOSTNAME=127.0.0.1 PORT=3000 node apps/web/.next/standalone/apps/web/server.js > "$fixture_dir/web.log" 2>&1 &
           web_pid=$!
-          pnpm --filter @bba/api start > "$fixture_dir/api.log" 2>&1 &
+          REDIS_URL=redis://localhost:6379/5 node apps/api/dist/src/server.js > "$fixture_dir/api.log" 2>&1 &
           api_pid=$!
           trap 'kill "$web_pid" "$api_pid" 2>/dev/null || true; rm -rf "$fixture_dir"' EXIT
           for i in $(seq 1 30); do
