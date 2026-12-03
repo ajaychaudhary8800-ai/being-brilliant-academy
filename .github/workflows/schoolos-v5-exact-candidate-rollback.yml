@@ -1,0 +1,86 @@
+name: V5 Frozen Candidate Synthetic Business Rollback
+on:
+  pull_request:
+    paths:
+      - '.github/workflows/schoolos-v5-exact-candidate-rollback.yml'
+permissions:
+  contents: read
+concurrency:
+  group: v5-exact-business-rollback-${{ github.event.pull_request.number }}
+  cancel-in-progress: true
+jobs:
+  rollback:
+    if: github.event.pull_request.head.repo.full_name == github.repository && startsWith(github.head_ref, 'test/v5-exact-candidate-rollback-')
+    runs-on: ubuntu-latest
+    timeout-minutes: 40
+    env:
+      PREVIOUS_SOURCE_SHA: b54dca5ae36a948f83012faa4a37354198fba083
+      CANDIDATE_SOURCE_SHA: 82f2b7eda27003bc907bf1391e8238124e7e8f5e
+      NODE_BASE_DIGEST: sha256:12f54cafa58d0e96554ae05871e29663ff7241836377dc9a7916449b8adb062c
+      DOCKER_BUILDKIT: "1"
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ github.event.pull_request.head.sha }}
+          path: controls
+          persist-credentials: false
+      - uses: actions/checkout@v4
+        with:
+          ref: b54dca5ae36a948f83012faa4a37354198fba083
+          path: previous
+          persist-credentials: false
+      - uses: actions/checkout@v4
+        with:
+          ref: 82f2b7eda27003bc907bf1391e8238124e7e8f5e
+          path: candidate
+          persist-credentials: false
+      - name: Assert exact source pins and prepare bounded derived recipes
+        shell: bash
+        run: |
+          set -euo pipefail
+          test "$(git -C previous rev-parse HEAD)" = "$PREVIOUS_SOURCE_SHA"
+          test "$(git -C candidate rev-parse HEAD)" = "$CANDIDATE_SOURCE_SHA"
+          test "$(git -C controls rev-parse HEAD)" = "${{ github.event.pull_request.head.sha }}"
+          for d in previous candidate controls; do test -z "$(git -C "$d" status --porcelain)"; done
+          test "$(git -C previous hash-object apps/api/Dockerfile)" = "58c374752a88aa6e0aeae068ec6cbcdd1e147f98"
+          test "$(git -C controls hash-object scripts/schoolos-v5-prune-approved-dependency-docs.mjs)" = "ba3041ce4bf89c548f154db15af71d87bbb195a6"
+          python3 - <<'PY'
+          import os
+          from pathlib import Path
+          base = "FROM node:22-alpine@" + os.environ["NODE_BASE_DIGEST"] + " AS "
+          for directory in ("previous", "candidate"):
+              recipe = Path(directory, "apps/api/Dockerfile").read_text()
+              assert recipe.count("FROM node:22-alpine AS ") == 2
+              recipe = recipe.replace("FROM node:22-alpine AS ", base)
+              if directory == "previous":
+                  anchor = "RUN --mount=type=cache,id=pnpm-api,target=/pnpm/store pnpm install --frozen-lockfile --prod=false --filter @bba/api...\n"
+                  assert recipe.count(anchor) == 1
+                  recipe = recipe.replace(anchor, anchor + "RUN --mount=type=bind,from=controls,source=scripts/schoolos-v5-prune-approved-dependency-docs.mjs,target=/tmp/verified-docs-only.mjs,ro node /tmp/verified-docs-only.mjs\n")
+              Path(directory, "compatibility.Dockerfile").write_text(recipe)
+          PY
+          echo V5_EXACT_ROLLBACK_SOURCE_PINS=PASS
+          echo V5_EXACT_ROLLBACK_DERIVED_RECIPE_NOT_BINARY_EQUIVALENCE=YES
+      - uses: docker/setup-buildx-action@v3
+      - name: Rebuild prior and frozen candidate APIs without live credentials
+        shell: bash
+        run: |
+          set -euo pipefail
+          docker build --platform linux/amd64 --pull --build-context controls=controls --file previous/compatibility.Dockerfile --build-arg "SCHOOLOS_BUILD_REVISION=$PREVIOUS_SOURCE_SHA" --tag schoolos-previous-api-docs-reviewed:ci previous
+          docker build --platform linux/amd64 --pull --file candidate/compatibility.Dockerfile --build-arg "SCHOOLOS_BUILD_REVISION=$CANDIDATE_SOURCE_SHA" --tag schoolos-candidate-api:ci candidate
+          test "$(docker image inspect schoolos-previous-api-docs-reviewed:ci --format '{{ index .Config.Labels "org.opencontainers.image.revision" }}')" = "$PREVIOUS_SOURCE_SHA"
+          test "$(docker image inspect schoolos-candidate-api:ci --format '{{ index .Config.Labels "org.opencontainers.image.revision" }}')" = "$CANDIDATE_SOURCE_SHA"
+          node controls/scripts/schoolos-v5-image-secret-metadata-audit.mjs schoolos-previous-api-docs-reviewed:ci schoolos-candidate-api:ci
+          docker save schoolos-previous-api-docs-reviewed:ci schoolos-candidate-api:ci | python3 controls/scripts/schoolos-v5-ci-layer-payload-audit.py --docker-save-stdin --require-no-dependency-pem
+      - name: Verify upgrade, old API rollback and re-forward with real synthetic business records
+        shell: bash
+        run: |
+          set -euo pipefail
+          bash -n controls/scripts/schoolos-v5-ci-exact-rollback-business.sh
+          node --check controls/scripts/schoolos-v5-ci-rollback-business-probe.mjs
+          bash controls/scripts/schoolos-v5-ci-exact-rollback-business.sh
+      - name: Confirm no retained images or deployment
+        if: always()
+        run: |
+          echo V5_PRIVATE_ROLLBACK_CUSTODY=NOT_ESTABLISHED
+          echo V5_STAGING_PRODUCTION_CHANGED=NO
+          echo DEPLOYMENT_AUTHORIZATION=HOLD
