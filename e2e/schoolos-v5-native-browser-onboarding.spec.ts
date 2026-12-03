@@ -50,6 +50,17 @@ test("native school browser login and imports persist through the real API", asy
   await page.locator('input[type="file"][accept=".xlsx,.csv,.json"]').setInputFiles({ name: "synthetic-teachers.csv", mimeType: "text/csv", buffer: csv([{ ...f.teacher, branchId: f.branchId, isActive: "true" }]) });
   expect((await teacherResponse).status()).toBe(201);
   await expect(page.getByText("Confirmed 1/1 rows: imported 1; 0 failed.", { exact: true })).toBeVisible();
+  const teacherReadback = page.waitForResponse(r => r.url().startsWith(api + "/api/v1/admin/teachers?") && r.request().method() === "GET");
   await page.reload();
-  await expect(page.getByText(f.teacher.name, { exact: true })).toBeVisible();
+  const persistedTeachers = await teacherReadback;
+  expect(persistedTeachers.status()).toBe(200);
+  const listed = (await persistedTeachers.json()).data;
+  expect(listed.some((teacher: any) => teacher.employeeNo === f.teacher.employeeNo && teacher.user.name === f.teacher.name && teacher.user.email === f.teacher.email)).toBe(true);
+  // The name and email share a cell, so match the row identity rather than
+  // exact text on a cell containing two distinct values.
+  const teacherRow = page.getByRole("row").filter({ has: page.getByRole("cell", { name: f.teacher.employeeNo, exact: true }) });
+  await expect(teacherRow).toHaveCount(1);
+  await expect(teacherRow).toBeVisible();
+  await expect(teacherRow).toContainText(f.teacher.name);
+  await expect(teacherRow).toContainText(f.teacher.email);
 });
