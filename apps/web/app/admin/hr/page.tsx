@@ -264,6 +264,7 @@ function Hr() {
     setError("");
     setNotice("");
     try {
+      if (new TextEncoder().encode(employeeForm.password).length > 72) throw new Error("Initial password must not exceed 72 UTF-8 bytes.");
       await api("/hr/employees", {
         method: "POST",
         body: JSON.stringify({
@@ -287,6 +288,14 @@ function Hr() {
       setError("");
       setNotice("");
       const rows = await parseTabularFile(file);
+      if (rows.length > 500) throw new Error("Import at most 500 employees per file.");
+      const passwords = new Set<string>();
+      for (const [index, row] of rows.entries()) {
+        const password = row?.password;
+        if (typeof password !== "string" || password.length < 10 || !password.trim() || new TextEncoder().encode(password).length > 72) throw new Error(`Row ${index + 2}: supply an explicit initial password of at least 10 characters and at most 72 UTF-8 bytes.`);
+        if (passwords.has(password)) throw new Error(`Row ${index + 2}: use a different initial password for each employee.`);
+        passwords.add(password);
+      }
       const result = await api("/hr/import/employees", { method: "POST", body: JSON.stringify({ rows }) });
       setNotice(`${result.meta?.imported ?? rows.length} employees imported successfully`);
       await load();
@@ -439,7 +448,7 @@ function Hr() {
                   <input value={employeeForm.phone} onChange={event => updateEmployee("phone", event.target.value)} className="mt-1.5 w-full rounded-xl border px-3 py-2.5 dark:bg-slate-950" placeholder="10–15 digit number" />
                 </label>
                 <label className="text-sm font-semibold">Portal password
-                  <input required minLength={10} type="password" value={employeeForm.password} onChange={event => updateEmployee("password", event.target.value)} className="mt-1.5 w-full rounded-xl border px-3 py-2.5 dark:bg-slate-950" placeholder="Minimum 10 characters" />
+                  <input required minLength={10} maxLength={72} autoComplete="new-password" type="password" value={employeeForm.password} onChange={event => updateEmployee("password", event.target.value)} className="mt-1.5 w-full rounded-xl border px-3 py-2.5 dark:bg-slate-950" placeholder="Minimum 10 characters" />
                 </label>
                 <label className="text-sm font-semibold">Branch
                   <select required value={employeeForm.branchId} onChange={event => updateEmployee("branchId", event.target.value)} className="mt-1.5 w-full rounded-xl border px-3 py-2.5 dark:bg-slate-950">
