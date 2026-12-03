@@ -55,6 +55,7 @@ test("existing BBA deferred branch manager appointment rejects privilege escalat
     assert.equal(options.isolationLevel, "Serializable");
     transactions++;
     return fn({
+      organization: { findUnique: async ({ where }: any) => { assert.equal(where.id, ORG); return { settings: { commercialEntitlements: { enforce: false } } }; } },
       $queryRaw: async (strings: TemplateStringsArray, ...values: unknown[]) => {
         assert.ok(strings.join("?").includes('FOR UPDATE'), "Manager appointment must lock target branch row");
         assert.equal(values[0], BRANCH);

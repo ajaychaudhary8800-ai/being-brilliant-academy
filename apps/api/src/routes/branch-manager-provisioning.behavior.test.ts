@@ -53,6 +53,7 @@ test("branch creation provisions a tenant-owned Branch Admin atomically", async 
     // second attempt may create a branch or issue a setup token.
     if (transactionCalls === 1) throw Object.assign(new Error("serialization conflict"), { code: "P2034" });
     const tx = {
+      organization: { findUnique: async ({ where }: any) => { assert.equal(where.id, ORG); return { settings: { commercialEntitlements: { enforce: false } } }; } },
       branch: {
         create: async ({ data }: any) => { branchCreates++; branchCreateData = data; return { id: BRANCH }; },
       },

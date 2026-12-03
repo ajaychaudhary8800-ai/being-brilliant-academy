@@ -43,6 +43,7 @@ test("explicit manager deferral creates only a tenant-owned branch, audited, wit
     transactionCount++;
     assert.equal(typeof work, "function");
     return work({
+      organization: { findUnique: async ({ where }: any) => { assert.equal(where.id, ORG); return { settings: { commercialEntitlements: { enforce: false } } }; } },
       branch: { create: async ({ data }: any) => {
         createCount++;
         createdData = data;

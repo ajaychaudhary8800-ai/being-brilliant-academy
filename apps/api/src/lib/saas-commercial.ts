@@ -175,8 +175,8 @@ export async function assertWithinCommercialLimit(
   throw new AppError(409, "PLAN_LIMIT_REACHED", `Your subscription plan limit for ${limitKey} has been reached`);
 }
 
-/** Admission-only guard. Call using the same unextended, explicitly
- * tenant-bound Serializable transaction that performs the account write.
+/** Capacity guard. Call using the same tenant-scoped, explicitly
+ * tenant-bound Serializable transaction that performs the account or branch write.
  * Existing inactive identities do not consume an active capacity slot.
  * All student and teacher writers using this guard share the active user
  * predicate; PostgreSQL SSI rejects conflicting concurrent admissions.
@@ -185,15 +185,22 @@ export async function assertWithinCommercialLimit(
 export async function assertAdmissionCommercialCapacity(
   tx: Prisma.TransactionClient,
   organizationId: string,
-  increments: { users: 0 | 1; students: 0 | 1 },
+  increments: { users: 0 | 1; students: 0 | 1; branches?: 0 | 1 },
 ) {
-  if (!increments.users && !increments.students) return;
+  if (!increments.users && !increments.students && !increments.branches) return;
+  // Read enforcement in the same transaction before touching global
+  // catalog or counting capacity. Legacy non-enforced tenants retain
+  // their previous admission behavior without expensive quota reads.
+  const organization = await tx.organization.findUnique({ where: { id: organizationId }, select: { settings: true } });
+  if (!organization) throw new AppError(404, "ORGANIZATION_NOT_FOUND", "Organization not found");
+  if (record(record(organization.settings).commercialEntitlements).enforce !== true) return;
   const snapshot = await commercialAccessSnapshot(organizationId, tx);
   if (!snapshot.enforcementEnabled) return;
-  for (const key of ["users", "students"] as const) {
-    if (!increments[key]) continue;
+  for (const key of ["users", "students", "branches"] as const) {
+    const increment = increments[key] ?? 0;
+    if (!increment) continue;
     const limit = snapshot.plan?.limits[key];
-    if (limit !== null && limit !== undefined && snapshot.usage[key] + increments[key] > limit) {
+    if (limit !== null && limit !== undefined && snapshot.usage[key] + increment > limit) {
       throw new AppError(409, "PLAN_LIMIT_REACHED", "Your subscription plan capacity has been reached");
     }
   }
