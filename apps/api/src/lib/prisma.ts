@@ -16,7 +16,11 @@ async function withAcademicSession(model: string | undefined, organizationId: st
 }
 
 export const prisma = systemPrisma.$extends({ name: "organization-isolation", query: { $allModels: { async $allOperations({ model, operation, args, query }) {
-  const tenant = currentTenant(); if (!tenant || unscoped.has(model)) return query(args); const a = args as any, where = tenantWhere(tenant.organizationId, a.where);
+  const tenant = currentTenant(); if (!tenant || unscoped.has(model)) return query(args);
+  // SaaSPlan is the global pricebook, not a tenant-owned model. Permit only
+  // the unique catalog read by plan code used by commercial policy. Do not
+  // exempt plan writes or arbitrary tenant-owned records from isolation.
+  if (model === "SaaSPlan" && operation === "findUnique" && typeof (args as any).where?.code === "string" && Object.keys((args as any).where).length === 1) return query(args); const a = args as any, where = tenantWhere(tenant.organizationId, a.where);
   if (["findMany", "findFirst", "findFirstOrThrow", "count", "aggregate", "groupBy", "updateMany", "deleteMany"].includes(operation)) return query({ ...a, where });
   if (["findUnique", "findUniqueOrThrow", "delete"].includes(operation)) return query({ ...a, where });
   if (operation === "update") return query({ ...a, where });
