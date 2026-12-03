@@ -188,6 +188,12 @@ export async function assertAdmissionCommercialCapacity(
   increments: { users: 0 | 1; students: 0 | 1; branches?: 0 | 1 },
 ) {
   if (!increments.users && !increments.students && !increments.branches) return;
+  // Read enforcement in the same transaction before touching global
+  // catalog or counting capacity. Legacy non-enforced tenants retain
+  // their previous admission behavior without expensive quota reads.
+  const organization = await tx.organization.findUnique({ where: { id: organizationId }, select: { settings: true } });
+  if (!organization) throw new AppError(404, "ORGANIZATION_NOT_FOUND", "Organization not found");
+  if (record(record(organization.settings).commercialEntitlements).enforce !== true) return;
   const snapshot = await commercialAccessSnapshot(organizationId, tx);
   if (!snapshot.enforcementEnabled) return;
   for (const key of ["users", "students", "branches"] as const) {
