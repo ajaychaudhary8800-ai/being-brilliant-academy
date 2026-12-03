@@ -15,12 +15,15 @@ async function withAcademicSession(model: string | undefined, organizationId: st
   return scalar || "branchId" in data ? { ...data, academicSession: session.name, academicSessionId: session.id } : { ...data, academicSession: session.name, session: { connect: { id: session.id } } };
 }
 
+// Keep the generated Prisma union unnarrowed in the extension callback.
+// The only additional global read is a unique pricebook lookup by code.
+function isGlobalPlanCodeRead(model: string | undefined, operation: string, args: unknown): boolean {
+  const where = (args as { where?: Record<string, unknown> })?.where;
+  return model === "SaaSPlan" && operation === "findUnique" && typeof where?.code === "string" && Object.keys(where).length === 1;
+}
+
 export const prisma = systemPrisma.$extends({ name: "organization-isolation", query: { $allModels: { async $allOperations({ model, operation, args, query }) {
-  const tenant = currentTenant(); if (!tenant || unscoped.has(model)) return query(args);
-  // SaaSPlan is the global pricebook, not a tenant-owned model. Permit only
-  // the unique catalog read by plan code used by commercial policy. Do not
-  // exempt plan writes or arbitrary tenant-owned records from isolation.
-  if (model === "SaaSPlan" && operation === "findUnique" && typeof (args as any).where?.code === "string" && Object.keys((args as any).where).length === 1) return query(args); const a = args as any, where = tenantWhere(tenant.organizationId, a.where);
+  const tenant = currentTenant(); if (!tenant || unscoped.has(model) || isGlobalPlanCodeRead(model, operation, args)) return query(args); const a = args as any, where = tenantWhere(tenant.organizationId, a.where);
   if (["findMany", "findFirst", "findFirstOrThrow", "count", "aggregate", "groupBy", "updateMany", "deleteMany"].includes(operation)) return query({ ...a, where });
   if (["findUnique", "findUniqueOrThrow", "delete"].includes(operation)) return query({ ...a, where });
   if (operation === "update") return query({ ...a, where });
