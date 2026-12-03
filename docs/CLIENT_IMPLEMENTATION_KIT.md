@@ -48,6 +48,7 @@ Important direct-import rules:
 - Dates should use ISO `YYYY-MM-DD`.
 - Student gender values: `MALE`, `FEMALE`, `OTHER`.
 - Student status values: `ACTIVE`, `INACTIVE`, `ARCHIVED`.
+- Employee onboarding requires an explicit, private initial password for every new account, with at least 10 characters and at most 72 UTF-8 bytes (bcrypt limit). The former common fallback is rejected. Employee imports reject repeated passwords within the same file and validate all credentials before writes. Employee import remains one atomic request; do not reuse a credential or share credential-bearing files by public links. Existing employee accounts are not automatically reset; review historical account setup separately and rotate affected credentials through an approved process.
 - Employee status values: `ACTIVE`, `INACTIVE`, `NOTICE`, `EXITED`, `ARCHIVED`.
 - Finance account type values: `ASSET`, `LIABILITY`, `INCOME`, `EXPENSE`, `EQUITY`.
 - Financial opening balances are in paise. Do not populate both debit and credit opening balances for one account.
