@@ -689,6 +689,88 @@ test("real PostgreSQL completes the full client onboarding dry run to READY / 10
     assert.equal((await request(port, dormantBranchPath, schoolAdminToken, { method: "PUT", body: { isActive: true } })).status, 200);
     assert.equal(await systemPrisma.branch.count({ where: { organizationId, isActive: true } }), 3);
     console.log("V5_SCHOOL_BRANCH_COMMERCIAL_CAPACITY_HTTP_POSTGRES=PASS");
+
+    // Direct DB writes must honor the same paid capacity as the HTTP
+    // policy. All fabricated invoice/license/risk rows are rolled back in
+    // this synthetic transaction; they are NOT provider settlement evidence.
+    const rollbackPaidFixture = new Error("ROLLBACK_SYNTHETIC_PAID_CAPACITY_FIXTURE");
+    await assert.rejects(systemPrisma.$transaction(async tx => {
+      const organizationIdForTest = organizationId!;
+      const subscription = await tx.saaSSubscription.findUniqueOrThrow({ where: { organizationId: organizationIdForTest } });
+      const now = Date.now(), past = new Date(now - 86400000), future = new Date(now + 86400000);
+      const invoiceWithLicense = async (tag: string, start: Date, end: Date) => {
+        const quote = await tx.schoolOSQuotation.create({ data: {
+          quoteNo: "SYNTH-CAP-" + suffix + "-" + tag, organizationId: organizationIdForTest,
+          clientName: "Synthetic capacity fixture", planCode, billingCycle: "ANNUAL", status: "PAID",
+          validUntil: future, pricingSnapshot: {}, subtotalPaise: 100, taxRateBps: 0, taxPaise: 0,
+          totalPaise: 100, createdBy: platformUser.id, updatedBy: platformUser.id,
+        } });
+        const invoice = await tx.saaSInvoice.create({ data: {
+          organizationId: organizationIdForTest, subscriptionId: subscription.id, planId: subscription.planId,
+          invoiceNo: "SYNTH-CAP-" + suffix + "-" + tag, amountPaise: 100, totalPaise: 100, status: "PAID",
+          schoolOSQuoteId: quote.id, periodStart: start, periodEnd: end,
+        } });
+        await tx.schoolOSAddonLicense.create({ data: {
+          organizationId: organizationIdForTest, invoiceId: invoice.id, quoteId: quote.id,
+          category: "CAPACITY", code: "branches", units: 1, periodStart: start, periodEnd: end,
+        } });
+        return invoice;
+      };
+      const invoice = await invoiceWithLicense("current", past, future);
+      await invoiceWithLicense("expired", new Date(now - 172800000), past);
+      await invoiceWithLicense("future", future, new Date(now + 172800000));
+      const assertLimit = async (expected: number | null) => {
+        const snapshot = await commercialAccessSnapshot(organizationIdForTest, tx);
+        assert.equal(snapshot.plan?.limits.branches, expected);
+      };
+      const writeBranch = (tag: string) => tx.branch.create({ data: {
+        organizationId: organizationIdForTest, branchCode: "PAID-" + suffix + "-" + tag,
+        branchName: "Synthetic paid capacity", isActive: true,
+      } });
+      async function expectDatabaseLimit(write: () => Promise<unknown>) {
+        await tx.$executeRawUnsafe("SAVEPOINT schoolos_capacity_expected_rejection");
+        try {
+          await assert.rejects(write, /SAAS_PLAN_LIMIT_REACHED/);
+        } finally {
+          await tx.$executeRawUnsafe("ROLLBACK TO SAVEPOINT schoolos_capacity_expected_rejection");
+          await tx.$executeRawUnsafe("RELEASE SAVEPOINT schoolos_capacity_expected_rejection");
+        }
+      }
+      await assertLimit(4);
+      const extraBranch = await writeBranch("eligible");
+      await expectDatabaseLimit(() => writeBranch("over-limit"));
+      await tx.branch.update({ where: { id: extraBranch.id }, data: { isActive: false } });
+      const activate = () => tx.branch.update({ where: { id: extraBranch.id }, data: { isActive: true } });
+      const hold = await tx.schoolOSPaymentRiskHold.create({ data: {
+        invoiceId: invoice.id, organizationId: organizationIdForTest, status: "ACTIVE",
+        firstEventType: "payment.dispute.created", latestEventType: "payment.dispute.created",
+        firstEventKey: "synthetic-" + suffix, latestEventKey: "synthetic-" + suffix,
+      } });
+      await assertLimit(3);
+      await expectDatabaseLimit(activate);
+      await tx.schoolOSPaymentRiskHold.update({ where: { id: hold.id }, data: {
+        status: "RESOLVED", resolvedAt: new Date(), resolvedBy: "synthetic-reviewer",
+        resolutionReference: "synthetic-only-evidence",
+      } });
+      await assertLimit(4);
+      await activate();
+      await tx.branch.update({ where: { id: extraBranch.id }, data: { isActive: false } });
+      await tx.organization.update({ where: { id: organizationIdForTest }, data: { subscriptionEndsAt: past } });
+      await assertLimit(3);
+      await expectDatabaseLimit(activate);
+      await tx.organization.update({ where: { id: organizationIdForTest }, data: { subscriptionEndsAt: future } });
+      await tx.saaSInvoice.update({ where: { id: invoice.id }, data: { status: "VOID" } });
+      await assertLimit(3);
+      await expectDatabaseLimit(activate);
+      await tx.saaSPlan.update({ where: { id: subscription.planId }, data: { limits: { branches: null, users: activeUsers + 1, students: activeStudents } } });
+      await assertLimit(null);
+      await activate();
+      assert.equal(await tx.branch.count({ where: { organizationId: organizationIdForTest, isActive: true } }), 4);
+      throw rollbackPaidFixture;
+    }, { timeout: 30_000 }), error => error === rollbackPaidFixture);
+    assert.equal(await systemPrisma.branch.count({ where: { organizationId, isActive: true } }), 3);
+    assert.equal(await systemPrisma.schoolOSAddonLicense.count({ where: { organizationId } }), 0);
+    console.log("V5_SCHOOL_PAID_CAPACITY_DB_POLICY_PARITY=PASS");
   } finally {
     if (server) await new Promise<void>(resolve => server!.close(() => resolve()));
 
