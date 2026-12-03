@@ -710,10 +710,10 @@ test("real PostgreSQL completes the full client onboarding dry run to READY / 10
           invoiceNo: "SYNTH-CAP-" + suffix + "-" + tag, amountPaise: 100, totalPaise: 100, status: "PAID",
           schoolOSQuoteId: quote.id, periodStart: start, periodEnd: end,
         } });
-        await tx.schoolOSAddonLicense.create({ data: {
+        await tx.schoolOSAddonLicense.createMany({ data: ["branches", "users", "students"].map(code => ({
           organizationId: organizationIdForTest, invoiceId: invoice.id, quoteId: quote.id,
-          category: "CAPACITY", code: "branches", units: 1, periodStart: start, periodEnd: end,
-        } });
+          category: "CAPACITY", code, units: 1, periodStart: start, periodEnd: end,
+        })) });
         return invoice;
       };
       const invoice = await invoiceWithLicense("current", past, future);
@@ -722,6 +722,9 @@ test("real PostgreSQL completes the full client onboarding dry run to READY / 10
       const assertLimit = async (expected: number | null) => {
         const snapshot = await commercialAccessSnapshot(organizationIdForTest, tx);
         assert.equal(snapshot.plan?.limits.branches, expected);
+        const increment = expected === 4 ? 1 : 0;
+        assert.equal(snapshot.plan?.limits.users, activeUsers + 1 + increment);
+        assert.equal(snapshot.plan?.limits.students, activeStudents + increment);
       };
       const writeBranch = (tag: string) => tx.branch.create({ data: {
         organizationId: organizationIdForTest, branchCode: "PAID-" + suffix + "-" + tag,
@@ -737,6 +740,24 @@ test("real PostgreSQL completes the full client onboarding dry run to READY / 10
         }
       }
       await assertLimit(4);
+      const inactive = await tx.studentProfile.findUniqueOrThrow({ where: { id: studentId }, select: { id: true, status: true, userId: true, user: { select: { isActive: true } } } });
+      assert.equal(inactive.status, "INACTIVE");
+      assert.equal(inactive.user.isActive, false);
+      const activateUser = () => tx.user.update({ where: { id: inactive.userId }, data: { isActive: true } });
+      const activateStudent = () => tx.studentProfile.update({ where: { id: inactive.id }, data: { status: "ACTIVE" } });
+      const deactivateExtraStudent = async () => {
+        await tx.studentProfile.update({ where: { id: inactive.id }, data: { status: "INACTIVE" } });
+        await tx.user.update({ where: { id: inactive.userId }, data: { isActive: false } });
+      };
+      await activateUser();
+      await activateStudent();
+      assert.equal(await tx.user.count({ where: { organizationId: organizationIdForTest, isActive: true } }), activeUsers + 2);
+      assert.equal(await tx.studentProfile.count({ where: { organizationId: organizationIdForTest, status: "ACTIVE" } }), activeStudents + 1);
+      await expectDatabaseLimit(() => tx.user.create({ data: {
+        organizationId: organizationIdForTest, email: "over-paid-capacity-" + suffix + "@example.test",
+        name: "Synthetic over-capacity accountant", role: Role.ACCOUNTANT, passwordHash: "integration-only",
+      } }));
+      await deactivateExtraStudent();
       const extraBranch = await writeBranch("eligible");
       await expectDatabaseLimit(() => writeBranch("over-limit"));
       await tx.branch.update({ where: { id: extraBranch.id }, data: { isActive: false } });
@@ -748,29 +769,48 @@ test("real PostgreSQL completes the full client onboarding dry run to READY / 10
       } });
       await assertLimit(3);
       await expectDatabaseLimit(activate);
+      await expectDatabaseLimit(activateUser);
+      await expectDatabaseLimit(activateStudent);
       await tx.schoolOSPaymentRiskHold.update({ where: { id: hold.id }, data: {
         status: "RESOLVED", resolvedAt: new Date(), resolvedBy: "synthetic-reviewer",
         resolutionReference: "synthetic-only-evidence",
       } });
       await assertLimit(4);
       await activate();
+      await activateUser();
+      await activateStudent();
+      await deactivateExtraStudent();
       await tx.branch.update({ where: { id: extraBranch.id }, data: { isActive: false } });
       await tx.organization.update({ where: { id: organizationIdForTest }, data: { subscriptionEndsAt: past } });
       await assertLimit(3);
       await expectDatabaseLimit(activate);
+      await expectDatabaseLimit(activateUser);
+      await expectDatabaseLimit(activateStudent);
       await tx.organization.update({ where: { id: organizationIdForTest }, data: { subscriptionEndsAt: future } });
       await tx.saaSInvoice.update({ where: { id: invoice.id }, data: { status: "VOID" } });
       await assertLimit(3);
       await expectDatabaseLimit(activate);
+      await expectDatabaseLimit(activateUser);
+      await expectDatabaseLimit(activateStudent);
       await tx.saaSPlan.update({ where: { id: subscription.planId }, data: { limits: { branches: null, users: activeUsers + 1, students: activeStudents } } });
       await assertLimit(null);
       await activate();
+      await tx.saaSPlan.update({ where: { id: subscription.planId }, data: { limits: { branches: null, users: null, students: null } } });
+      const unlimited = await commercialAccessSnapshot(organizationIdForTest, tx);
+      assert.equal(unlimited.plan?.limits.users, null);
+      assert.equal(unlimited.plan?.limits.students, null);
+      await activateUser();
+      await activateStudent();
+      await deactivateExtraStudent();
       assert.equal(await tx.branch.count({ where: { organizationId: organizationIdForTest, isActive: true } }), 4);
       throw rollbackPaidFixture;
     }, { timeout: 30_000 }), error => error === rollbackPaidFixture);
     assert.equal(await systemPrisma.branch.count({ where: { organizationId, isActive: true } }), 3);
     assert.equal(await systemPrisma.schoolOSAddonLicense.count({ where: { organizationId } }), 0);
+    assert.equal(await systemPrisma.user.count({ where: { organizationId, isActive: true } }), activeUsers + 1);
+    assert.equal(await systemPrisma.studentProfile.count({ where: { organizationId, status: "ACTIVE" } }), activeStudents);
     console.log("V5_SCHOOL_PAID_CAPACITY_DB_POLICY_PARITY=PASS");
+    console.log("V5_SCHOOL_PAID_CAPACITY_ALL_RESOURCES_POSTGRES=PASS");
   } finally {
     if (server) await new Promise<void>(resolve => server!.close(() => resolve()));
 
