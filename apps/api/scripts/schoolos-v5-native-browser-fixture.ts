@@ -2,7 +2,7 @@ import assert from "node:assert/strict";
 import crypto from "node:crypto";
 import { readFile, writeFile } from "node:fs/promises";
 import bcrypt from "bcryptjs";
-import { systemPrisma as db } from "../src/lib/prisma.js";
+import { prisma as db } from "../src/lib/prisma.js";
 
 type Fixture = {
   organizationId: string; slug: string; adminEmail: string; adminPassword: string;
