@@ -9,7 +9,9 @@ import express from "express";
 import jwt from "jsonwebtoken";
 import { env } from "../config.js";
 import { errorHandler } from "../lib/http.js";
-import { systemPrisma } from "../lib/prisma.js";
+import { prisma, systemPrisma } from "../lib/prisma.js";
+import { tenantContext } from "../lib/tenant-context.js";
+import { assertAdmissionCommercialCapacity, commercialAccessSnapshot } from "../lib/saas-commercial.js";
 import admin from "../routes/admin.js";
 import adminStudents from "../routes/admin-students.js";
 import adminFees from "../routes/admin-fees.js";
@@ -263,6 +265,19 @@ test("real PostgreSQL completes the full client onboarding dry run to READY / 10
         isActive: true,
       },
     });
+
+    // A legacy tenant with enforcement enabled but no SaaSSubscription must
+    // read the global plan by code inside its own scoped transaction.
+    await systemPrisma.organization.update({ where: { id: otherOrganizationId }, data: { subscriptionPlan: planCode, settings: { commercialEntitlements: { enforce: true } } } });
+    await tenantContext.run({ organizationId: otherOrganizationId, userId: platformUser.id, role: Role.SUPER_ADMIN }, () => prisma.$transaction(async tx => {
+      const snapshot = await commercialAccessSnapshot(otherOrganizationId, tx);
+      assert.equal(snapshot.enforcementEnabled, true);
+      assert.equal(snapshot.subscription, null);
+      assert.equal(snapshot.plan?.code, planCode);
+      assert.equal(snapshot.usage.branches, 1);
+      await assertAdmissionCommercialCapacity(tx, otherOrganizationId, { users: 0, students: 0, branches: 1 });
+    }));
+    console.log("V5_SCHOOL_SCOPED_FALLBACK_PLAN_HTTP_POSTGRES=PASS");
 
     const tenantBranches = await request(port, "/api/v1/admin/branches?limit=100", tenantToken);
     assert.equal(tenantBranches.status, 200, JSON.stringify(tenantBranches.body));
