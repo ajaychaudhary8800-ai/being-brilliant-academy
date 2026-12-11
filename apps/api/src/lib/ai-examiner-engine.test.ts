@@ -144,3 +144,12 @@ test("secondary provider uses bounded responses and never includes upstream erro
   assert.doesNotMatch(source, /response\.text\(|raw\.slice\(|error\.message/);
   assert.ok(source.indexOf("if (!response.ok)") < source.indexOf("const raw = await readAIExaminerProviderBody(response)"));
 });
+
+test("isolated code runner bounds transport responses and does not expose upstream errors", async () => {
+  const source = await readFile(new URL("./ai-examiner-code-runner.ts", import.meta.url), "utf8");
+  assert.match(source, /redirect: "error"/);
+  assert.match(source, /readAIExaminerProviderBody\(response\)/);
+  assert.match(source, /networkAccess: false/);
+  assert.doesNotMatch(source, /response\.text\(|raw\.slice\(|error\.message/);
+  assert.ok(source.indexOf("if (!response.ok)") < source.indexOf("raw = await readAIExaminerProviderBody(response)"));
+});
