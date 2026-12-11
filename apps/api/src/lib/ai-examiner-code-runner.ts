@@ -1,5 +1,6 @@
 import { z } from "zod";
 import { env } from "../config.js";
+import { readAIExaminerProviderBody } from "./ai-examiner-engine.js";
 import {
   AI_EXAMINER_CODE_LANGUAGES,
   validateAIExaminerCodeRunnerRequest,
@@ -64,10 +65,17 @@ export async function runAIExaminerCodeSandbox(request: AIExaminerCodeRunnerRequ
         },
       }),
       signal: controller.signal,
+      redirect: "error",
     });
-    const raw = await response.text();
     if (!response.ok) {
-      throw new AIExaminerCodeRunnerError("AI_EXAMINER_CODE_RUNNER_ERROR", `Code runner returned HTTP ${response.status}: ${raw.slice(0, 1000)}`);
+      throw new AIExaminerCodeRunnerError("AI_EXAMINER_CODE_RUNNER_ERROR", `Code runner returned HTTP ${response.status}`);
+    }
+    let raw: string;
+    try {
+      raw = await readAIExaminerProviderBody(response);
+    } catch (error) {
+      if (error instanceof Error && error.name === "AbortError") throw error;
+      throw new AIExaminerCodeRunnerError("AI_EXAMINER_CODE_RUNNER_INVALID_RESPONSE", "Code runner response could not be read within the allowed size");
     }
     let parsed: unknown;
     try {
@@ -89,7 +97,7 @@ export async function runAIExaminerCodeSandbox(request: AIExaminerCodeRunnerRequ
     if (error instanceof Error && error.name === "AbortError") {
       throw new AIExaminerCodeRunnerError("AI_EXAMINER_CODE_RUNNER_TIMEOUT", "Isolated code runner timed out");
     }
-    throw new AIExaminerCodeRunnerError("AI_EXAMINER_CODE_RUNNER_UNAVAILABLE", error instanceof Error ? error.message : "Isolated code runner unavailable");
+    throw new AIExaminerCodeRunnerError("AI_EXAMINER_CODE_RUNNER_UNAVAILABLE", "Isolated code runner unavailable");
   } finally {
     clearTimeout(timeout);
   }
