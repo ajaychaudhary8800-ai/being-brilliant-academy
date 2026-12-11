@@ -90,7 +90,7 @@ router.put("/organization/payment-gateway", requireAuth, allow(Role.SUPER_ADMIN)
     Boolean(data.keySecret) ||
     Boolean(data.webhookSecret);
 
-  const create = {
+  const create = () => ({
     organizationId,
     provider: "RAZORPAY",
     mode: data.mode,
@@ -103,7 +103,7 @@ router.put("/organization/payment-gateway", requireAuth, allow(Role.SUPER_ADMIN)
     lastVerifiedAt: null,
     createdById: req.auth!.userId,
     updatedById: req.auth!.userId,
-  };
+  });
   const update: Prisma.InstitutionPaymentGatewayUpdateInput = {
     mode: data.mode,
     keyId: data.keyId,
@@ -115,11 +115,12 @@ router.put("/organization/payment-gateway", requireAuth, allow(Role.SUPER_ADMIN)
     ...(credentialsChanged ? { isEnabled: false, lastVerifiedAt: null } : {}),
   };
 
-  const saved = await systemPrisma.institutionPaymentGateway.upsert({
-    where: { organizationId },
-    create,
-    update,
-  });
+  const saved = existing
+    ? await systemPrisma.institutionPaymentGateway.update({
+        where: { id: existing.id },
+        data: update,
+      })
+    : await systemPrisma.institutionPaymentGateway.create({ data: create() });
   await systemPrisma.auditLog.create({
     data: {
       organizationId,

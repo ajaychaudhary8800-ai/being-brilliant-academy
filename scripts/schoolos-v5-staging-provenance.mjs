@@ -148,6 +148,8 @@ export function inspectV5StagingContainers(containers, { project, sourceSha }) {
       "AWS_SECRET_ACCESS_KEY",
     ].some(key => Boolean(env.get(key))))
       reasons.push("API_RUNTIME_SECRET_EXPOSURE_" + String(service).toUpperCase());
+    if (["AI_EXAMINER_PROVIDER_URL","AI_EXAMINER_API_KEY","AI_EXAMINER_MODEL","AI_EXAMINER_SECOND_PASS_PROVIDER_URL","AI_EXAMINER_SECOND_PASS_API_KEY","AI_EXAMINER_SECOND_PASS_MODEL","AI_EXAMINER_CODE_RUNNER_URL","AI_EXAMINER_CODE_RUNNER_TOKEN","PAYMENT_CREDENTIAL_ENCRYPTION_KEY"].some(key => Boolean(env.get(key))))
+      reasons.push("SHARED_PROVIDER_CONFIGURATION_" + String(service).toUpperCase());
     if (service === "api") {
       if (env.get("SCHOOLOS_V5_APP_ENV_FILE") !== appMount)
         reasons.push("API_APP_FILE_NOT_CONFIGURED");

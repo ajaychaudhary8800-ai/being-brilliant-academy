@@ -143,3 +143,13 @@ test("web clients expose tenant setup, parent/student checkout and receipt downl
   assert.match(settings, /Student Payment Gateway/);
   assert.doesNotMatch(gatewayPage, /keySecretEncrypted|webhookSecretEncrypted/);
 });
+
+test("partial gateway credential changes do not evaluate creation-only encryption", async () => {
+  const route = await read("./institution-payments.ts");
+  assert.match(route, /const create = \(\) => \(\{/);
+  assert.match(route, /const saved = existing\s*\? await systemPrisma\.institutionPaymentGateway\.update\(/);
+  assert.match(route, /: await systemPrisma\.institutionPaymentGateway\.create\(\{ data: create\(\) \}\)/);
+  assert.match(route, /data\.keySecret \? \{ keySecretEncrypted: encryptInstitutionPaymentSecret\(data\.keySecret\) \} : \{\}/);
+  assert.match(route, /data\.webhookSecret \? \{ webhookSecretEncrypted: encryptInstitutionPaymentSecret\(data\.webhookSecret\) \} : \{\}/);
+  assert.match(route, /credentialsChanged \? \{ isEnabled: false, lastVerifiedAt: null \} : \{\}/);
+});
