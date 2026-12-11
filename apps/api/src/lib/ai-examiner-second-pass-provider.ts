@@ -2,6 +2,7 @@ import { env } from "../config.js";
 import {
   AIExaminerProviderError,
   parseAIExaminerProviderText,
+  readAIExaminerProviderBody,
   validateAIExaminerResultAgainstRubric,
   type AIExaminerDocument,
   type AIExaminerProviderInput,
@@ -143,14 +144,15 @@ export async function evaluateWithIndependentAIExaminerProvider(
       },
       body: JSON.stringify(body),
       signal: controller.signal,
+      redirect: "error",
     });
-    const raw = await response.text();
     if (!response.ok) {
       throw new AIExaminerProviderError(
         "AI_EXAMINER_SECOND_PASS_PROVIDER_ERROR",
-        `Independent verifier returned HTTP ${response.status}: ${raw.slice(0, 1000)}`,
+        `Independent verifier returned HTTP ${response.status}`,
       );
     }
+    const raw = await readAIExaminerProviderBody(response);
     let json: unknown;
     try { json = JSON.parse(raw); }
     catch {
@@ -171,7 +173,7 @@ export async function evaluateWithIndependentAIExaminerProvider(
     }
     throw new AIExaminerProviderError(
       "AI_EXAMINER_SECOND_PASS_PROVIDER_UNAVAILABLE",
-      error instanceof Error ? error.message : "Independent verifier request failed",
+      "Independent verifier request failed",
     );
   } finally {
     clearTimeout(timeout);
