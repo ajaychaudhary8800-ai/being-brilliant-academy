@@ -51,7 +51,6 @@ x-api-env: &api-env
   WEB_PUSH_SUBJECT: ${WEB_PUSH_SUBJECT:-mailto:admin@beingbrilliant.in}
   RAZORPAY_MODE: ${RAZORPAY_MODE:-test}
   RAZORPAY_KEY_ID: ${RAZORPAY_KEY_ID:-}
-  PAYMENT_CREDENTIAL_ENCRYPTION_KEY: ${PAYMENT_CREDENTIAL_ENCRYPTION_KEY:-}
 
 services:
   postgres:
