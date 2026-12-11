@@ -4,6 +4,8 @@ import { readFile } from "node:fs/promises";
 import {
   AIExaminerProviderError,
   parseAIExaminerProviderText,
+  readAIExaminerProviderBody,
+  AI_EXAMINER_PROVIDER_MAX_RESPONSE_BYTES,
   validateAIExaminerResultAgainstRubric,
   type AIExaminerProviderResult,
   type AIExaminerRubricQuestion,
@@ -113,4 +115,32 @@ test("AI Examiner prompt requires evidence-linked checked-copy localization", as
   assert.match(source, /matching annotationHint\.text to the same faithful excerpt/);
   assert.match(source, /Order annotationHints in the same reading order/);
   assert.match(source, /route the item to position review instead/);
+});
+
+test("provider body reader rejects oversized declared and streamed payloads", async () => {
+  const limit = AI_EXAMINER_PROVIDER_MAX_RESPONSE_BYTES;
+  await assert.rejects(
+    readAIExaminerProviderBody(new Response("x", { headers: { "content-length": String(limit + 1) } })),
+    (error: unknown) => error instanceof AIExaminerProviderError && error.code === "AI_EXAMINER_PROVIDER_RESPONSE_TOO_LARGE",
+  );
+  const stream = new ReadableStream<Uint8Array>({
+    start(controller) {
+      controller.enqueue(new Uint8Array(limit));
+      controller.enqueue(new Uint8Array(1));
+      controller.close();
+    },
+  });
+  await assert.rejects(
+    readAIExaminerProviderBody(new Response(stream)),
+    (error: unknown) => error instanceof AIExaminerProviderError && error.code === "AI_EXAMINER_PROVIDER_RESPONSE_TOO_LARGE",
+  );
+  assert.equal(await readAIExaminerProviderBody(new Response("valid")), "valid");
+});
+
+test("secondary provider uses bounded responses and never includes upstream error bodies", async () => {
+  const source = await readFile(new URL("./ai-examiner-second-pass-provider.ts", import.meta.url), "utf8");
+  assert.match(source, /redirect: "error"/);
+  assert.match(source, /readAIExaminerProviderBody\(response\)/);
+  assert.doesNotMatch(source, /response\.text\(|raw\.slice\(|error\.message/);
+  assert.ok(source.indexOf("if (!response.ok)") < source.indexOf("const raw = await readAIExaminerProviderBody(response)"));
 });
