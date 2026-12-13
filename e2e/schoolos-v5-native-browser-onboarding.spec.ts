@@ -63,4 +63,50 @@ test("native school browser login and imports persist through the real API", asy
   await expect(teacherRow).toBeVisible();
   await expect(teacherRow).toContainText(f.teacher.name);
   await expect(teacherRow).toContainText(f.teacher.email);
+
+  // Exercise real HTTP authorization using only the disposable CI fixture.
+  const request = page.request;
+  const sessions: Array<{accessToken:string;refreshToken:string}> = [];
+  async function loginAs(email:string,password:string,portal:string) {
+    const response = await request.post(api + "/api/v1/auth/login", {data:{email,password,portal,organization:f.slug}});
+    expect(response.status()).toBe(200);
+    const session = (await response.json()).data;
+    sessions.push(session);
+    return {Authorization:"Bearer "+session.accessToken};
+  }
+  try {
+    const admin = await loginAs(f.adminEmail,f.adminPassword,"admin");
+    const student = await loginAs(f.students[0].email,f.students[0].password,"student");
+    const teacher = await loginAs(f.teacher.email,f.teacher.password,"teacher");
+    const me = await request.get(api+"/api/v1/auth/me",{headers:student});
+    expect(me.status()).toBe(200);
+    const studentId = (await me.json()).data.id;
+    const url = api+"/api/v1/attendance";
+    const body = {studentId,batchId:f.batchId,date:f.admissionDate,status:"PRESENT"};
+    expect((await request.post(url,{headers:student,data:body})).status()).toBe(403);
+    expect((await request.post(url,{headers:teacher,data:body})).status()).toBe(403);
+    const created = await request.post(url,{headers:admin,data:body});
+    expect(created.status()).toBe(201);
+    const id = (await created.json()).data.id;
+    try {
+      expect((await request.post(url,{headers:admin,data:body})).status()).toBe(409);
+      const corrected = await request.patch(url+"/"+id,{headers:admin,data:{status:"LATE"}});
+      expect(corrected.status()).toBe(200);
+      expect((await corrected.json()).data.status).toBe("LATE");
+      const own = await request.get(url,{headers:student});
+      expect(own.status()).toBe(200);
+      expect((await own.json()).data.some((row:any)=>row.id===id&&row.status==="LATE")).toBe(true);
+      expect((await request.delete(url+"/"+id,{headers:student})).status()).toBe(403);
+    } finally {
+      expect((await request.delete(url+"/"+id,{headers:admin})).status()).toBe(204);
+    }
+    const after = await request.get(url,{headers:student});
+    expect(after.status()).toBe(200);
+    expect((await after.json()).data.some((row:any)=>row.id===id)).toBe(false);
+    console.log("V5_SYNTHETIC_ATTENDANCE_ROLE_ACCEPTANCE=PASS");
+  } finally {
+    for(const session of sessions) {
+      expect((await request.post(api+"/api/v1/auth/logout",{data:{refreshToken:session.refreshToken}})).status()).toBe(204);
+    }
+  }
 });
