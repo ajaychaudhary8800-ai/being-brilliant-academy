@@ -171,8 +171,17 @@ test("native school browser login and imports persist through the real API", asy
       } finally {
         expect((await request.delete(url+"/"+coachId,{headers:coachAdmin})).status()).toBe(204);
       }
+      // Keep the allocation ACTIVE but end it before the requested attendance date.
+      // The attendance date remains the known-valid enrollment date.
+      const expired = new Date(Date.parse(c.date)-86400000).toISOString().slice(0,10);
+      const expiredAllocation = await request.put(allocations+"/"+allocationId,{headers:coachAdmin,data:{...allocation,effectiveFrom:expired,effectiveTo:expired}});
+      expect(expiredAllocation.status()).toBe(200);
+      expect((await expiredAllocation.json()).data.status).toBe("ACTIVE");
+      expect((await request.post(url,{headers:coachTeacher,data:coachBody})).status()).toBe(403);
+      expect((await request.get(url+"?batchId="+c.batchId,{headers:coachTeacher})).status()).toBe(403);
+      console.log("V5_SYNTHETIC_COACHING_EXPIRED_ALLOCATION_DENIAL=PASS");
       const future = new Date(Date.parse(c.date)+86400000).toISOString().slice(0,10);
-      expect((await request.put(allocations+"/"+allocationId,{headers:coachAdmin,data:{...allocation,effectiveFrom:future}})).status()).toBe(200);
+      expect((await request.put(allocations+"/"+allocationId,{headers:coachAdmin,data:{...allocation,effectiveFrom:future,effectiveTo:null}})).status()).toBe(200);
       expect((await request.post(url,{headers:coachTeacher,data:coachBody})).status()).toBe(403);
     } finally {
       expect((await request.patch(allocations+"/"+allocationId+"/deactivate",{headers:coachAdmin})).status()).toBe(200);
