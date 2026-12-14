@@ -6,6 +6,7 @@ import { prisma as db } from "../src/lib/prisma.js";
 
 type Fixture = {
   organizationId: string; slug: string; adminEmail: string; adminPassword: string;
+  foreign: { organizationId: string; slug: string; email: string; password: string };
   branchId: string; batchId: string; academicSession: string; admissionDate: string;
   students: Array<{ admissionNo: string; name: string; email: string; password: string }>;
   teacher: { employeeNo: string; name: string; email: string; password: string };
@@ -42,6 +43,9 @@ async function main() {
     assert.ok(await bcrypt.compare(f.teacher.password, teacher.user.passwordHash));
     assert.equal(await db.teacherProfile.count({ where: { organizationId: f.organizationId } }), 1);
     assert.equal(await db.session.count({ where: { organizationId: f.organizationId } }), 1);
+    assert.equal(await db.session.count({ where: { organizationId: f.foreign.organizationId } }), 0);
+    assert.equal(await db.attendance.count({ where: { organizationId: f.foreign.organizationId } }), 0);
+    assert.equal(await db.attendance.count({ where: { organizationId: f.organizationId } }), 0);
     console.log("V5_NATIVE_BROWSER_IMPORTED_DATABASE_RECORDS=PASS");
     return;
   }
@@ -66,7 +70,19 @@ async function main() {
     const branch = await tx.branch.create({ data: { organizationId, branchCode: "NATIVE", branchName: "Synthetic Campus" } });
     const course = await tx.course.create({ data: { organizationId, branchId: branch.id, title: "Class 8", slug: slug + "-class-8", courseCode: "NATIVE-" + suffix, fullDescription: "Synthetic local browser acceptance", regularPricePaise: 0 } });
     const batch = await tx.batch.create({ data: { organizationId, branchId: branch.id, courseId: course.id, code: "NATIVE-" + suffix, name: "Class 8 A", academicSession, academicSessionId: session.id, startsAt: start, capacity: 10 } });
+    const foreignSlug = "browser-foreign-" + suffix;
+    const foreignEmail = "foreign-" + suffix + "@example.test";
+    const foreignPassword = crypto.randomUUID();
+    const foreignOrg = await tx.organization.create({ data: {
+      slug: foreignSlug, name: "Synthetic Foreign School", email: foreignEmail,
+      groupLabelType: "SECTION", subscriptionStatus: "ACTIVE", subscriptionPlan: "ENTERPRISE",
+      subscriptionEndsAt: new Date(Date.now() + 30 * 86400000), settings: {},
+    } });
+    await tx.user.create({ data: { organizationId: foreignOrg.id, name: "Synthetic Foreign Admin",
+      email: foreignEmail, passwordHash: await bcrypt.hash(foreignPassword, 12),
+      role: "SUPER_ADMIN", emailVerifiedAt: now } });
     return {
+      foreign: { organizationId: foreignOrg.id, slug: foreignSlug, email: foreignEmail, password: foreignPassword },
       organizationId, slug, adminEmail, adminPassword, branchId: branch.id, batchId: batch.id, academicSession, admissionDate: start.toISOString().slice(0, 10),
       students: [1,2].map(i => ({ admissionNo: "NATIVE-" + i, name: "Native Student " + i, email: "student-" + suffix + "-" + i + "@example.test", password: crypto.randomUUID() })),
       teacher: { employeeNo: "NATIVE-T1", name: "Native Teacher", email: "teacher-" + suffix + "@example.test", password: crypto.randomUUID() },
