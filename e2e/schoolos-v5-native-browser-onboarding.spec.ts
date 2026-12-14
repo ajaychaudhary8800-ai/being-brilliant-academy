@@ -145,6 +145,40 @@ test("native school browser login and imports persist through the real API", asy
     }
     console.log("V5_SYNTHETIC_ASSIGNED_TEACHER_AND_STUDENT_ISOLATION=PASS");
     console.log("V5_SYNTHETIC_ATTENDANCE_ROLE_ACCEPTANCE=PASS");
+    // Independent BATCH-mode institution: teacher belongs to another branch.
+    const c = f.coaching;
+    const coachAdmin = await loginAs(c.email,c.password,"admin",c.slug);
+    const coachTeacher = await loginAs(c.teacherEmail,c.teacherPassword,"teacher",c.slug);
+    const coachBody = {studentId:c.studentId,batchId:c.batchId,date:c.date,status:"PRESENT",teacherId:c.teacherId};
+    expect((await request.post(url,{headers:coachTeacher,data:coachBody})).status()).toBe(403);
+    const allocations = api+"/api/v1/admin/teacher-allocations";
+    const allocation = {academicSessionId:c.academicSessionId,branchId:c.branchId,courseId:c.courseId,batchId:c.batchId,teacherId:c.teacherId,subjectId:c.subjectId,weeklyPeriods:4,effectiveFrom:c.date,status:"ACTIVE"};
+    const createdAllocation = await request.post(allocations,{headers:coachAdmin,data:allocation});
+    expect(createdAllocation.status()).toBe(201);
+    const allocationId = (await createdAllocation.json()).data.id;
+    try {
+      expect((await request.post(allocations,{headers:coachAdmin,data:allocation})).status()).toBe(409);
+      const coachAttendance = await request.post(url,{headers:coachTeacher,data:coachBody});
+      expect(coachAttendance.status()).toBe(201);
+      const coachId = (await coachAttendance.json()).data.id;
+      try {
+        const read = await request.get(url+"?batchId="+c.batchId,{headers:coachTeacher});
+        expect(read.status()).toBe(200);
+        expect((await read.json()).data.some((row:any)=>row.id===coachId)).toBe(true);
+        expect((await request.patch(url+"/"+coachId,{headers:coachTeacher,data:{status:"LATE"}})).status()).toBe(200);
+        expect((await request.patch(allocations+"/"+allocationId+"/deactivate",{headers:coachAdmin})).status()).toBe(200);
+        expect((await request.patch(url+"/"+coachId,{headers:coachTeacher,data:{status:"ABSENT"}})).status()).toBe(403);
+      } finally {
+        expect((await request.delete(url+"/"+coachId,{headers:coachAdmin})).status()).toBe(204);
+      }
+      const future = new Date(Date.parse(c.date)+86400000).toISOString().slice(0,10);
+      expect((await request.put(allocations+"/"+allocationId,{headers:coachAdmin,data:{...allocation,effectiveFrom:future}})).status()).toBe(200);
+      expect((await request.post(url,{headers:coachTeacher,data:coachBody})).status()).toBe(403);
+    } finally {
+      expect((await request.patch(allocations+"/"+allocationId+"/deactivate",{headers:coachAdmin})).status()).toBe(200);
+      expect((await request.delete(allocations+"/"+allocationId,{headers:coachAdmin})).status()).toBe(204);
+    }
+    console.log("V5_SYNTHETIC_COACHING_CROSS_BRANCH_ALLOCATION_ACCEPTANCE=PASS");
   } finally {
     for(const session of sessions) {
       expect((await request.post(api+"/api/v1/auth/logout",{data:{refreshToken:session.refreshToken}})).status()).toBe(204);
