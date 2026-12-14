@@ -67,8 +67,8 @@ test("native school browser login and imports persist through the real API", asy
   // Exercise real HTTP authorization using only the disposable CI fixture.
   const request = page.request;
   const sessions: Array<{accessToken:string;refreshToken:string}> = [];
-  async function loginAs(email:string,password:string,portal:string) {
-    const response = await request.post(api + "/api/v1/auth/login", {data:{email,password,portal,organization:f.slug}});
+  async function loginAs(email:string,password:string,portal:string, organization:string = f.slug) {
+    const response = await request.post(api + "/api/v1/auth/login", {data:{email,password,portal,organization}});
     expect(response.status()).toBe(200);
     const session = (await response.json()).data;
     sessions.push(session);
@@ -114,6 +114,18 @@ test("native school browser login and imports persist through the real API", asy
       expect(allowed.status()).toBe(201);
       const teacherRecord = (await allowed.json()).data.id;
       try {
+        const foreign = await loginAs(f.foreign.email,f.foreign.password,"admin",f.foreign.slug);
+        const foreignMe = await request.get(api+"/api/v1/auth/me",{headers:foreign});
+        expect(foreignMe.status()).toBe(200);
+        expect((await foreignMe.json()).data.organizationId).toBe(f.foreign.organizationId);
+        const foreignRead = await request.get(url,{headers:foreign});
+        expect(foreignRead.status()).toBe(200);
+        expect((await foreignRead.json()).data.some((row:any)=>row.id===teacherRecord)).toBe(false);
+        expect((await request.patch(url+"/"+teacherRecord,{headers:foreign,data:{status:"ABSENT"}})).status()).toBe(404);
+        expect((await request.delete(url+"/"+teacherRecord,{headers:foreign})).status()).toBe(404);
+        expect((await request.post(url,{headers:foreign,data:body})).status()).toBe(422);
+        expect((await request.get(batchUrl,{headers:foreign})).status()).toBe(404);
+        console.log("V5_SYNTHETIC_CROSS_TENANT_ATTENDANCE=PASS");
         const read = await request.get(url,{headers:teacher});
         expect(read.status()).toBe(200);
         expect((await read.json()).data.some((row:any)=>row.id===teacherRecord)).toBe(true);
