@@ -103,6 +103,35 @@ test("native school browser login and imports persist through the real API", asy
     const after = await request.get(url,{headers:student});
     expect(after.status()).toBe(200);
     expect((await after.json()).data.some((row:any)=>row.id===id)).toBe(false);
+    // Assign the imported teacher as class teacher using the real admin API.
+    const assignedTeacher = listed.find((item:any)=>item.employeeNo===f.teacher.employeeNo);
+    expect(assignedTeacher?.id).toBeTruthy();
+    const batchUrl = api+"/api/v1/admin/batches/"+f.batchId;
+    const assignment = await request.patch(batchUrl,{headers:admin,data:{teacherId:assignedTeacher.id}});
+    expect(assignment.status()).toBe(200);
+    try {
+      const allowed = await request.post(url,{headers:teacher,data:{...body,teacherId:assignedTeacher.id}});
+      expect(allowed.status()).toBe(201);
+      const teacherRecord = (await allowed.json()).data.id;
+      try {
+        const read = await request.get(url,{headers:teacher});
+        expect(read.status()).toBe(200);
+        expect((await read.json()).data.some((row:any)=>row.id===teacherRecord)).toBe(true);
+        const correction = await request.patch(url+"/"+teacherRecord,{headers:teacher,data:{status:"LATE"}});
+        expect(correction.status()).toBe(200);
+        expect((await correction.json()).data.status).toBe("LATE");
+        const secondStudent = await loginAs(f.students[1].email,f.students[1].password,"student");
+        const other = await request.get(url,{headers:secondStudent});
+        expect(other.status()).toBe(200);
+        expect((await other.json()).data.some((row:any)=>row.id===teacherRecord)).toBe(false);
+      } finally {
+        expect((await request.delete(url+"/"+teacherRecord,{headers:admin})).status()).toBe(204);
+      }
+    } finally {
+      // Fixture database is discarded by CI; retain the assigned teacher because
+      // an active school section cannot be patched back to an empty class teacher.
+    }
+    console.log("V5_SYNTHETIC_ASSIGNED_TEACHER_AND_STUDENT_ISOLATION=PASS");
     console.log("V5_SYNTHETIC_ATTENDANCE_ROLE_ACCEPTANCE=PASS");
   } finally {
     for(const session of sessions) {
