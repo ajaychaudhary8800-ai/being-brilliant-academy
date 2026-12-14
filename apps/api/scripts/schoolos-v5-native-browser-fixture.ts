@@ -6,6 +6,7 @@ import { prisma as db } from "../src/lib/prisma.js";
 
 type Fixture = {
   organizationId: string; slug: string; adminEmail: string; adminPassword: string;
+  coaching: { organizationId:string; slug:string; email:string; password:string; teacherEmail:string; teacherPassword:string; teacherId:string; studentId:string; branchId:string; courseId:string; batchId:string; academicSessionId:string; subjectId:string; date:string };
   foreign: { organizationId: string; slug: string; email: string; password: string };
   branchId: string; batchId: string; academicSession: string; admissionDate: string;
   students: Array<{ admissionNo: string; name: string; email: string; password: string }>;
@@ -46,6 +47,9 @@ async function main() {
     assert.equal(await db.session.count({ where: { organizationId: f.foreign.organizationId } }), 0);
     assert.equal(await db.attendance.count({ where: { organizationId: f.foreign.organizationId } }), 0);
     assert.equal(await db.attendance.count({ where: { organizationId: f.organizationId } }), 0);
+    assert.equal(await db.session.count({where:{organizationId:f.coaching.organizationId}}),0);
+    assert.equal(await db.attendance.count({where:{organizationId:f.coaching.organizationId}}),0);
+    assert.equal(await db.teacherAllocation.count({where:{organizationId:f.coaching.organizationId}}),0);
     console.log("V5_NATIVE_BROWSER_IMPORTED_DATABASE_RECORDS=PASS");
     return;
   }
@@ -81,7 +85,32 @@ async function main() {
     await tx.user.create({ data: { organizationId: foreignOrg.id, name: "Synthetic Foreign Admin",
       email: foreignEmail, passwordHash: await bcrypt.hash(foreignPassword, 12),
       role: "SUPER_ADMIN", emailVerifiedAt: now } });
+    const coachingSlug = "browser-coaching-" + suffix;
+    const coachingEmail = "coaching-admin-" + suffix + "@example.test";
+    const coachingPassword = crypto.randomUUID(), teacherPassword = crypto.randomUUID();
+    const teacherEmail = "coaching-teacher-" + suffix + "@example.test";
+    const coachingOrg = await tx.organization.create({ data: {
+      slug: coachingSlug, name:"Synthetic Coaching", email:coachingEmail, groupLabelType:"BATCH",
+      timezone:"Asia/Kolkata", subscriptionStatus:"ACTIVE", subscriptionPlan:"ENTERPRISE",
+      subscriptionEndsAt:new Date(Date.now()+30*86400000), settings:{},
+    } });
+    const oid = coachingOrg.id;
+    const cs = await tx.academicSession.findFirstOrThrow({where:{organizationId:oid,isCurrent:true,isArchived:false}});
+    const ca = await tx.user.create({data:{organizationId:oid,name:"Coaching Admin",email:coachingEmail,passwordHash:await bcrypt.hash(coachingPassword,12),role:"SUPER_ADMIN",emailVerifiedAt:now}});
+    const home = await tx.branch.create({data:{organizationId:oid,branchCode:"COACH-HOME",branchName:"Coaching Home"}});
+    const target = await tx.branch.create({data:{organizationId:oid,branchCode:"COACH-TARGET",branchName:"Coaching Target"}});
+    const cc = await tx.course.create({data:{organizationId:oid,branchId:target.id,title:"Coaching Grade 8",slug:coachingSlug+"-8",courseCode:"COACH-"+suffix,fullDescription:"Synthetic coaching acceptance",regularPricePaise:0}});
+    const cb = await tx.batch.create({data:{organizationId:oid,branchId:target.id,courseId:cc.id,code:"COACH-"+suffix,name:"Grade 8 Batch",academicSession:cs.name,academicSessionId:cs.id,startsAt:cs.startsAt,capacity:10}});
+    const tu = await tx.user.create({data:{organizationId:oid,name:"Coaching Teacher",email:teacherEmail,passwordHash:await bcrypt.hash(teacherPassword,12),role:"TEACHER",emailVerifiedAt:now}});
+    const tp = await tx.teacherProfile.create({data:{organizationId:oid,userId:tu.id,employeeNo:"COACH-T-"+suffix,branchId:home.id}});
+    const su = await tx.user.create({data:{organizationId:oid,name:"Coaching Student",email:"coaching-student-"+suffix+"@example.test",passwordHash:await bcrypt.hash(crypto.randomUUID(),12),role:"STUDENT",emailVerifiedAt:now}});
+    const sp = await tx.studentProfile.create({data:{organizationId:oid,userId:su.id,admissionNo:"COACH-S-"+suffix,rollNo:"1",gender:"OTHER",dateOfBirth:new Date("2015-01-01"),fatherName:"Synthetic Parent",motherName:"Synthetic Parent",className:"8",coachingGrade:8,parentMobile:"9999999999",address:"Synthetic address",branchId:target.id,batchId:cb.id,academicSession:cs.name,academicSessionId:cs.id,admissionDate:cs.startsAt}});
+    await tx.studentAcademicEnrollment.create({data:{organizationId:oid,studentId:sp.id,academicSessionId:cs.id,branchId:target.id,courseId:cc.id,batchId:cb.id,rollNo:"1",source:"IMPORT",effectiveFrom:cs.startsAt,createdById:ca.id}});
+    const subject = await tx.subject.create({data:{organizationId:oid,name:"Mathematics",code:"COACH-MATH"}});
+    await tx.teacherSubject.create({data:{organizationId:oid,teacherId:tp.id,subjectId:subject.id}});
+    await tx.courseSubject.create({data:{organizationId:oid,courseId:cc.id,subjectId:subject.id}});
     return {
+      coaching:{organizationId:oid,slug:coachingSlug,email:coachingEmail,password:coachingPassword,teacherEmail,teacherPassword,teacherId:tp.id,studentId:su.id,branchId:target.id,courseId:cc.id,batchId:cb.id,academicSessionId:cs.id,subjectId:subject.id,date:cs.startsAt.toISOString().slice(0,10)},
       foreign: { organizationId: foreignOrg.id, slug: foreignSlug, email: foreignEmail, password: foreignPassword },
       organizationId, slug, adminEmail, adminPassword, branchId: branch.id, batchId: batch.id, academicSession, admissionDate: start.toISOString().slice(0, 10),
       students: [1,2].map(i => ({ admissionNo: "NATIVE-" + i, name: "Native Student " + i, email: "student-" + suffix + "-" + i + "@example.test", password: crypto.randomUUID() })),
