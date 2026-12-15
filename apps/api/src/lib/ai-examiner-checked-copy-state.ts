@@ -349,7 +349,7 @@ export function buildAIExaminerCheckedCopyDraft(input: {
       // NOTE hints are semantic locators for rubric/error comments. Rendering them directly
       // duplicates the teacher comment and makes a fresh AI-checked copy unnecessarily noisy.
       if (hint.kind === "NOTE") continue;
-      const positionConfidence = Math.min(question.confidence ?? 0, CHECKED_COPY_UNVERIFIED_PLACEMENT_CONFIDENCE);
+      const positionConfidence = CHECKED_COPY_UNVERIFIED_PLACEMENT_CONFIDENCE;
       const directAnchor = hint.kind === "TICK" || hint.kind === "CROSS"
         ? placeNearHint(hint, hintType(hint.kind), occupied, positionConfidence, hint.text ?? null)
         : checkedCopyAnchorSchema.parse({
