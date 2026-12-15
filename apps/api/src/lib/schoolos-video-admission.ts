@@ -51,7 +51,7 @@ export function schoolOSVideoReservationWindow(meeting:{
  startsAt:Date;endsAt:Date;
 },now:Date){
  const start=meeting.startsAt.getTime()-10*60_000,end=meeting.endsAt.getTime();
- if(!Number.isFinite(start)||!Number.isFinite(end) || end<=start ||
+ if(!Number.isFinite(start)||!Number.isFinite(end) || !Number.isFinite(now.getTime()) || meeting.endsAt<=meeting.startsAt || end<=start ||
     now.getTime()<start || now.getTime()>=end)
   throw new AppError(409,"SCHOOLOS_VIDEO_ADMISSION_WINDOW","Prepaid video rooms can open at most ten minutes early and not after scheduled end");
  const units=Math.ceil((end-start)/60000);
@@ -67,8 +67,10 @@ export function schoolOSVideoReservationWindow(meeting:{
  */
 export async function authorizeSchoolOSPrepaidVideoRoom(
  organizationId:string,meetingId:string,now=new Date()){
- if(!schoolOSVideoAdmissionEnabled(organizationId))
+ if(!schoolOSVideoAdmissionEnabled(organizationId)) {
+  await assertSchoolOSVideoNoDisabledPrepaidJoin(organizationId,meetingId);
   return {enforced:false,admitted:true,heldMinutes:0,tokenTtlSeconds:4*3600};
+ }
  if(!meetingId || meetingId.length>100)
   throw new AppError(422,"SCHOOLOS_VIDEO_MEETING_INVALID","Meeting reference required");
  const requestKey=schoolOSVideoReservationKey(meetingId);
@@ -95,13 +97,14 @@ export async function authorizeSchoolOSPrepaidVideoRoom(
   const previous=await tx.schoolOSUsageReservation.findUnique({
    where:{organizationId_metric_requestKey:{organizationId,metric,requestKey}},
   });
+  const settled=await tx.schoolOSUsageEvent.findUnique({where:{organizationId_metric_requestKey:{organizationId,metric,requestKey}},select:{id:true}});
+  if(settled)throw new AppError(409,"SCHOOLOS_VIDEO_ALREADY_SETTLED","Settled room cannot issue further prepaid access");
   if(previous){
    if(previous.status!=="RESERVED"||previous.units!==window.units||
       previous.actorId!==meeting.hostUserId)
     throw new AppError(409,"SCHOOLOS_VIDEO_RESERVATION_FINAL",
      "Room budget has already been reconciled or the original reservation changed");
-   return {enforced:true,admitted:true,reservedNow:false,reservationId:previous.id,
-    heldMinutes:previous.units,tokenTtlSeconds:window.tokenTtlSeconds};
+
   }
   const buckets=await tx.schoolOSUsageBalance.findMany({where:{
    organizationId,metric,periodStart:{lte:window.preauthorizedFrom},
@@ -111,6 +114,8 @@ export async function authorizeSchoolOSPrepaidVideoRoom(
    throw new AppError(409,"SCHOOLOS_VIDEO_PERIOD_UNAVAILABLE",
     "A single active prepaid period must cover the full room budget");
   const bucket=buckets[0]!;
+  if(previous && (previous.balanceId!==bucket.id || bucket.consumedUnits<previous.units || bucket.consumedUnits>bucket.grantedUnits))
+   throw new AppError(409,"SCHOOLOS_VIDEO_HELD_BALANCE_INCONSISTENT","Original prepaid reservation is not backed by the current room period");
   const verified=await tx.schoolOSUsageEvent.findFirst({where:{
    organizationId,balanceId:bucket.id,metric,kind:"GRANT",
    sourceInvoice:{is:{
@@ -123,6 +128,8 @@ export async function authorizeSchoolOSPrepaidVideoRoom(
   },select:{id:true}});
   if(!verified)throw new AppError(409,"SCHOOLOS_VIDEO_PAID_GRANT_MISSING",
    "Verified captured signed-quote video credits required");
+  if(previous)return {enforced:true,admitted:true,reservedNow:false,reservationId:previous.id,
+    heldMinutes:previous.units,tokenTtlSeconds:window.tokenTtlSeconds};
   const adjusted=await tx.schoolOSUsageBalance.updateMany({
    where:{id:bucket.id,organizationId,metric,
     consumedUnits:{lte:bucket.grantedUnits-window.units}},
