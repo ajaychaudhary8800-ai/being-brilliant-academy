@@ -295,11 +295,11 @@ function persistedAnnotationSvg(annotation: CheckedCopyPersistedAnnotation, page
     return `${rotateOpen}<defs><marker id="arrowhead" markerWidth="8" markerHeight="6" refX="7" refY="3" orient="auto"><path d="M0,0 L8,3 L0,6 Z" fill="${RED}"/></marker></defs><path d="M ${x} ${y} L ${x2} ${y2}" fill="none" stroke="${RED}" stroke-width="${stroke}" marker-end="url(#arrowhead)"/>${close}`;
   }
   if (annotation.type === "CROSS") {
-    const size = Math.max(22, Math.min(width, height, page.width * .045));
+    const size = Math.max(1, Math.min(width, height, page.width * .035) - 2 * (stroke + 1));
     return `${rotateOpen}<g stroke="${RED}" fill="none" stroke-linecap="round"><path d="M ${x} ${y+1} Q ${x+size*.48} ${y+size*.48} ${x+size} ${y+size}" stroke-width="${stroke+1}"/><path d="M ${x+size} ${y} Q ${x+size*.55} ${y+size*.44} ${x+1} ${y+size}" stroke-width="${stroke+1}"/><path d="M ${x+1.2} ${y+2} L ${x+size-1} ${y+size-1}" stroke-opacity=".14" stroke-width="${Math.max(1,stroke*.6)}"/></g>${close}`;
   }
   if (annotation.type === "TICK") {
-    const size = Math.max(28, Math.min(Math.max(width, height), page.width * .06));
+    const size = Math.max(1, Math.min(width, height, page.width * .035) - 2 * (stroke + 2));
     return `${rotateOpen}<path d="M ${x} ${y + size*.58} Q ${x+size*.16} ${y+size*.76} ${x+size*.32} ${y+size} Q ${x+size*.62} ${y+size*.48} ${x+size} ${y}" fill="none" stroke="${RED}" stroke-width="${stroke+2}" stroke-linecap="round" stroke-linejoin="round"/><path d="M ${x+1} ${y + size*.60} Q ${x+size*.17} ${y+size*.77} ${x+size*.33} ${y+size-1}" fill="none" stroke="${RED}" stroke-opacity=".17" stroke-width="${Math.max(1,stroke*.65)}" stroke-linecap="round"/>${close}`;
   }
   const fallback = annotation.type === "QUESTION_MARK" ? "?" : annotation.type === "STEP_MARK" ? "+1" : checkedCopyDisplayText(annotation);
