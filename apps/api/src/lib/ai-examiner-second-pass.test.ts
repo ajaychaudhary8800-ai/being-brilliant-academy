@@ -120,3 +120,24 @@ test("uncertain OMR evidence forces objective questions into second pass", () =>
   assert.ok(decision.reasons.includes("OMR_SCAN_UNCERTAIN"));
   assert.deepEqual(decision.questionKeys, ["Q1", "Q2"]);
 });
+
+test("low overall confidence targets all questions even when individual confidence is high", () => {
+  const decision = decideAIExaminerSecondPass({
+    overallConfidence: .6, confidenceThreshold: .85,
+    questions: [{ questionKey: "Q1", confidence: .99, suggestedMarks: 4 },
+      { questionKey: "Q2", confidence: .99, suggestedMarks: 3 }],
+  });
+  assert.equal(decision.required, true);
+  assert.deepEqual(decision.questionKeys, ["Q1", "Q2"]);
+});
+
+test("unknown OMR scope and invalid score data cannot bypass second pass", () => {
+  const decision = decideAIExaminerSecondPass({
+    overallConfidence: .95, confidenceThreshold: .85, omrReviewRequired: true,
+    questions: [{ questionKey: "Q1", confidence: .99, suggestedMarks: 4 },
+      { questionKey: "Q2", confidence: 1.1, suggestedMarks: -1 }],
+  });
+  assert.deepEqual(decision.questionKeys, ["Q1", "Q2"]);
+  assert.ok(decision.reasons.includes("INCOMPLETE_MARKS"));
+  assert.ok(decision.reasons.includes("LOW_QUESTION_CONFIDENCE"));
+});
