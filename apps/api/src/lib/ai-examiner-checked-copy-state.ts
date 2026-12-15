@@ -208,6 +208,11 @@ function placeNearHint(
     { x: hint.x, y: hint.y - height - 0.008 },
     { x: 0.82 - width, y: hint.y + ordinal * (height + 0.012) },
     { x: 0.05, y: hint.y + ordinal * (height + 0.012) },
+    // Search nearby free slots on the same page, alternating above and below.
+    ...Array.from({ length: 4 }, (_, index) => index + 1).flatMap(step =>
+      [1, -1].flatMap(direction => [hint.x + hint.width + 0.012, hint.x - width - 0.012].map(x => ({
+        x, y: hint.y + direction * step * (height + 0.012),
+      })))), 
     ] : []),
   ];
   for (const candidate of candidates) {
@@ -223,7 +228,7 @@ function placeNearHint(
       occupied.push(row);
       return checkedCopyAnchorSchema.parse({
         ...row,
-        rotation: besideOnly ? 0 : ordinal % 2 ? 1.2 : -1.2,
+        rotation: 0,
         placementConfidence: Math.min(placementConfidence, CHECKED_COPY_UNVERIFIED_PLACEMENT_CONFIDENCE),
         evidenceText,
       });
@@ -246,7 +251,7 @@ function placeTotalScore(sourcePageCount: number, occupied: OccupiedAnchor[]) {
       occupied.push(row);
       return checkedCopyAnchorSchema.parse({
         ...row,
-        rotation: -1.5,
+        rotation: 0,
         placementConfidence: 0.9,
         evidenceText: null,
       });
