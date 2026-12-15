@@ -1,5 +1,6 @@
 import { env } from "../config.js";
 import crypto from "node:crypto";
+import { isDeepStrictEqual } from "node:util";
 import Razorpay from "razorpay";
 import {
   FeePaymentOffsetType,
@@ -111,9 +112,8 @@ export async function createInstitutionFeeCheckout(input: {
   }
 
   const storedKey = `${input.organizationId}:${input.idempotencyKey}`;
-  const existing = await systemPrisma.institutionPaymentOrder.findUnique({ where: { idempotencyKey: storedKey } });
-  if (existing) {
-    if (existing.organizationId !== input.organizationId || existing.payerUserId !== input.payerUserId || existing.feeId !== input.feeId || existing.amountPaise !== amountPaise) {
+  const reuseExisting = (existing: NonNullable<Awaited<ReturnType<typeof systemPrisma.institutionPaymentOrder.findUnique>>>) => {
+    if (existing.organizationId !== input.organizationId || existing.payerUserId !== input.payerUserId || existing.feeId !== input.feeId || existing.studentId !== input.studentId || existing.gatewayId !== gateway.id || existing.amountPaise !== amountPaise) {
       throw new AppError(409, "PAYMENT_IDEMPOTENCY_CONFLICT", "Idempotency key was already used for a different payment");
     }
     if (existing.providerOrderId && existing.status === InstitutionPaymentOrderStatus.CREATED) {
@@ -131,8 +131,10 @@ export async function createInstitutionFeeCheckout(input: {
         },
       };
     }
-    throw new AppError(409, "PAYMENT_ORDER_NOT_REUSABLE", "Create a new checkout attempt");
-  }
+    throw new AppError(409, "PAYMENT_ORDER_NOT_REUSABLE", "Checkout is pending or no longer reusable; reconcile before starting another attempt");
+  };
+  const existing = await systemPrisma.institutionPaymentOrder.findUnique({ where: { idempotencyKey: storedKey } });
+  if (existing) return reuseExisting(existing);
 
   const localOrder = await systemPrisma.institutionPaymentOrder.create({
     data: {
@@ -147,7 +149,17 @@ export async function createInstitutionFeeCheckout(input: {
       idempotencyKey: storedKey,
       status: InstitutionPaymentOrderStatus.CREATED,
     },
+  }).catch(async error => {
+    if (!(error instanceof Prisma.PrismaClientKnownRequestError) || error.code !== "P2002") throw error;
+    const winner = await systemPrisma.institutionPaymentOrder.findUnique({ where: { idempotencyKey: storedKey } });
+    if (!winner) throw error;
+    return null;
   });
+  if (!localOrder) {
+    const winner = await systemPrisma.institutionPaymentOrder.findUnique({ where: { idempotencyKey: storedKey } });
+    if (!winner) throw new AppError(409, "PAYMENT_ORDER_NOT_REUSABLE", "Concurrent checkout must be reconciled");
+    return reuseExisting(winner);
+  }
 
   try {
     const client = gatewayClient(gateway);
@@ -243,14 +255,7 @@ async function capturePayment(gatewayId: string, eventId: string, event: any) {
     where: { gatewayId, providerOrderId: String(payment.order_id) },
   });
   if (!order) return { handled: false, reason: "unknown_order" };
-  if (order.status === InstitutionPaymentOrderStatus.CAPTURED && order.providerPaymentId === String(payment.id)) {
-    return { handled: true, duplicate: true, orderId: order.id };
-  }
 
-  if (Number(payment.amount) !== order.amountPaise || String(payment.currency).toUpperCase() !== order.currency) {
-    await recordReviewRequired(order.id, order.organizationId, "PAYMENT_MISMATCH", "Captured provider payment does not match the local order", event as Prisma.InputJsonValue);
-    return { handled: true, reviewRequired: true, orderId: order.id };
-  }
 
   try {
     const result = await systemPrisma.$transaction(async tx => {
@@ -263,10 +268,28 @@ async function capturePayment(gatewayId: string, eventId: string, event: any) {
 
       const current = await tx.institutionPaymentOrder.findUnique({ where: { id: order.id } });
       if (!current) throw new AppError(404, "PAYMENT_ORDER_NOT_FOUND", "Payment order not found");
-      if (current.status === InstitutionPaymentOrderStatus.CAPTURED) {
-        return { paymentId: current.feePaymentId, duplicate: true };
+      if (current.feePaymentId || current.status === InstitutionPaymentOrderStatus.CAPTURED || current.status === InstitutionPaymentOrderStatus.REFUNDED) {
+        if (current.providerPaymentId === String(payment.id) && current.feePaymentId) {
+          return { paymentId: current.feePaymentId, duplicate: true };
+        }
+        await tx.auditLog.create({ data: {
+          organizationId: current.organizationId,
+          action: "ONLINE_FEE_PAYMENT_REVIEW_REQUIRED",
+          entity: "InstitutionPaymentOrder", entityId: current.id,
+          metadata: safeFinanceAuditMetadata({ code: "CAPTURE_IDENTITY_CONFLICT", existingPaymentId: current.providerPaymentId, receivedPaymentId: String(payment.id) }),
+        } });
+        return { paymentId: current.feePaymentId, reviewRequired: true, reason: "CAPTURE_IDENTITY_CONFLICT" };
       }
 
+      if (Number(payment.amount) !== current.amountPaise || String(payment.currency).toUpperCase() !== current.currency) {
+        await tx.institutionPaymentOrder.update({ where: { id: current.id }, data: {
+          status: InstitutionPaymentOrderStatus.REVIEW_REQUIRED, failureCode: "PAYMENT_MISMATCH",
+          failureMessage: "Captured provider payment does not match the local order", raw: event as Prisma.InputJsonValue,
+        } });
+        await tx.auditLog.create({ data: { organizationId: current.organizationId, action: "ONLINE_FEE_PAYMENT_REVIEW_REQUIRED",
+          entity: "InstitutionPaymentOrder", entityId: current.id, metadata: safeFinanceAuditMetadata({ code: "PAYMENT_MISMATCH" }) } });
+        return { paymentId: null, reviewRequired: true };
+      }
       const feeRows = await tx.$queryRaw<Array<{
         id: string;
         organizationId: string;
@@ -385,7 +408,7 @@ async function capturePayment(gatewayId: string, eventId: string, event: any) {
   } catch (error) {
     if (error instanceof Prisma.PrismaClientKnownRequestError && error.code === "P2002") {
       const refreshed = await systemPrisma.institutionPaymentOrder.findUnique({ where: { id: order.id } });
-      if (refreshed?.status === InstitutionPaymentOrderStatus.CAPTURED) {
+      if (refreshed?.status === InstitutionPaymentOrderStatus.CAPTURED && refreshed.providerPaymentId === String(payment.id)) {
         return { handled: true, duplicate: true, orderId: order.id, paymentId: refreshed.feePaymentId };
       }
     }
@@ -548,10 +571,11 @@ export async function processInstitutionRazorpayWebhook(input: {
   const prior = await systemPrisma.institutionPaymentWebhookEvent.findUnique({
     where: { gatewayId_eventKey: { gatewayId: gateway.id, eventKey: key } },
   });
-  if (prior?.processedAt) return { duplicate: true, eventType: prior.eventType };
 
-  const stored = prior ?? await systemPrisma.institutionPaymentWebhookEvent.create({
-    data: {
+  const stored = prior ?? await systemPrisma.institutionPaymentWebhookEvent.upsert({
+    where: { gatewayId_eventKey: { gatewayId: gateway.id, eventKey: key } },
+    update: {},
+    create: {
       organizationId: gateway.organizationId,
       gatewayId: gateway.id,
       provider: "RAZORPAY",
@@ -559,8 +583,18 @@ export async function processInstitutionRazorpayWebhook(input: {
       eventType: String(event?.event ?? "unknown"),
       payload: event as Prisma.InputJsonValue,
     },
+  }).catch(async error => {
+    if (!(error instanceof Prisma.PrismaClientKnownRequestError) || error.code !== "P2002") throw error;
+    const winner = await systemPrisma.institutionPaymentWebhookEvent.findUnique({ where: { gatewayId_eventKey: { gatewayId: gateway.id, eventKey: key } } });
+    if (!winner) throw error;
+    return winner;
   });
+  // An event identifier must not be reused for a different signed payload.
+  if (stored.eventType !== String(event?.event ?? "unknown") || !isDeepStrictEqual(stored.payload, event)) {
+    throw new AppError(409, "PAYMENT_WEBHOOK_EVENT_CONFLICT", "Webhook identifier already belongs to different evidence");
+  }
 
+  if (stored.processedAt) return { duplicate: true, eventType: stored.eventType };
   let result: Record<string, unknown> = { handled: false };
   if (event?.event === "payment.captured") result = await capturePayment(gateway.id, stored.id, event);
   else if (event?.event === "payment.failed") result = await failPayment(gateway.id, event);

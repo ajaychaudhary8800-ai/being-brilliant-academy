@@ -153,3 +153,31 @@ test("partial gateway credential changes do not evaluate creation-only encryptio
   assert.match(route, /data\.webhookSecret \? \{ webhookSecretEncrypted: encryptInstitutionPaymentSecret\(data\.webhookSecret\) \} : \{\}/);
   assert.match(route, /credentialsChanged \? \{ isEnabled: false, lastVerifiedAt: null \} : \{\}/);
 });
+
+test("V5 checkout uniqueness races reuse the winning local order before provider creation", async () => {
+ const service=await read("../lib/institution-payments.ts");
+ const checkout=service.slice(service.indexOf("export async function createInstitutionFeeCheckout"),service.indexOf("function signatureValid"));
+ assert.match(checkout,/P2002/);
+ assert.match(checkout,/return reuseExisting\(winner\)/);
+ assert.match(checkout,/existing\.studentId !== input\.studentId/);
+ assert.match(checkout,/existing\.gatewayId !== gateway\.id/);
+ assert.ok(checkout.indexOf("return reuseExisting(winner)")<checkout.indexOf("client.orders.create"));
+});
+test("V5 signed webhook replay conflicts are checked before processed acknowledgement",async()=>{
+ const service=await read("../lib/institution-payments.ts");
+ const webhook=service.slice(service.indexOf("export async function processInstitutionRazorpayWebhook"),service.indexOf("export async function reconcileInstitutionPaymentOrder"));
+ assert.match(webhook,/institutionPaymentWebhookEvent\.upsert/);
+ assert.match(webhook,/P2002/);
+ assert.match(webhook,/isDeepStrictEqual\(stored\.payload, event\)/);
+ assert.ok(webhook.indexOf("PAYMENT_WEBHOOK_EVENT_CONFLICT")<webhook.indexOf("if (stored.processedAt)"));
+});
+test("V5 capture conflicts and replay exit under lock before fee ledger writes",async()=>{
+ const service=await read("../lib/institution-payments.ts");
+ const capture=service.slice(service.indexOf("async function capturePayment"),service.indexOf("async function failPayment"));
+ assert.match(capture,/current\.providerPaymentId === String\(payment\.id\)/);
+ assert.match(capture,/InstitutionPaymentOrderStatus\.REFUNDED/);
+ assert.ok(capture.indexOf("FOR UPDATE")<capture.indexOf("CAPTURE_IDENTITY_CONFLICT"));
+ assert.ok(capture.indexOf("CAPTURE_IDENTITY_CONFLICT")<capture.indexOf("tx.feePayment.create"));
+ assert.ok(capture.indexOf("PAYMENT_MISMATCH")<capture.indexOf("tx.feePayment.create"));
+ assert.match(capture,/refreshed\.providerPaymentId === String\(payment\.id\)/);
+});
