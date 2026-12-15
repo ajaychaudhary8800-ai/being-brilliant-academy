@@ -45,18 +45,22 @@ test("actual rendered PDF red pixels stay on the approved page and within tick/c
   const prefix=path.join(dir,"page");execFileSync("pdftoppm",["-r","180","-png",output,prefix]);
   for(const [page,box] of [[1,[.5,.2,.05,.05]],[2,[.7,.4,.05,.05]]] as const){
    const png=prefix+"-"+page+".png";
-   const pixels=execFileSync("magick",[png,"-depth","8","rgb:-"],{maxBuffer:5_000_000});
+   const pixels=execFileSync("magick",[png,"-colorspace","sRGB","-depth","8","rgb:-"],{maxBuffer:5_000_000});
    const w=1000,h=1000;
    assert.equal(pixels.length,w*h*3);
-   let count=0;
+   let count=0, maxRedDelta=0, darkest=255;
+   let strongest=[0,0,0,0,0];
    for(let i=0;i<pixels.length;i+=3){
     const red=pixels[i]!,green=pixels[i+1]!,blue=pixels[i+2]!;
+    const delta=Math.min(red-green,red-blue);
+    if(delta>maxRedDelta){maxRedDelta=delta;strongest=[red,green,blue,(i/3)%w,Math.floor(i/3/w)];}
+    darkest=Math.min(darkest,red,green,blue);
     if(red>120&&red-green>65&&red-blue>65){
      const x=(i/3)%w,y=Math.floor(i/3/w);count++;
      assert.ok(x>=box[0]*w-2&&x<=(box[0]+box[2])*w+2&&y>=box[1]*h-2&&y<=(box[1]+box[3])*h+2,"red pixel outside approved box: "+page+":"+x+","+y);
     }
    }
-   assert.ok(count>10,"missing red symbol on page "+page);
+   assert.ok(count>10,"missing red symbol on page "+page+"; strongest RGB/xy="+strongest.join(",")+"; maxRedDelta="+maxRedDelta+"; darkest="+darkest+"; redCount="+count);
   }
  }finally{rmSync(dir,{recursive:true,force:true});}
 });
