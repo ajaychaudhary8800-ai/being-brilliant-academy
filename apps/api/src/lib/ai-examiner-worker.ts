@@ -261,11 +261,13 @@ export async function runAIExaminerEvaluation(evaluationId: string) {
         evidenceAudit: question.evidenceAudit,
       })),
     });
+    const targetSet = new Set(secondPass.questionKeys.map(key => key.toLocaleLowerCase("en")));
+    const unresolvedVerificationKeys = new Set(targetSet);
     let secondPassExecution: Record<string, unknown> = {
       required: secondPass.required,
       status: secondPass.required ? "NOT_CONFIGURED" : "NOT_REQUIRED",
       readiness: independentAIExaminerProviderReadiness(),
-      targets: [],
+      targets: secondPass.questionKeys,
     };
     if (secondPass.required && independentAIExaminerProviderConfigured()) {
       try {
@@ -296,7 +298,6 @@ export async function runAIExaminerEvaluation(evaluationId: string) {
           }
         }
         const independent = reconcileAIExaminerProviderResult(questions, verificationResult, AI_EXAMINER_REVIEW_THRESHOLD);
-        const targetSet = new Set(secondPass.questionKeys.map(key => key.toLocaleLowerCase("en")));
         const comparisons = questionRows
           .filter(row => targetSet.has(row.questionKey.toLocaleLowerCase("en")))
           .map(primary => {
@@ -318,6 +319,12 @@ export async function runAIExaminerEvaluation(evaluationId: string) {
               verifierReviewRequired: verifier?.reviewRequired ?? true,
             };
           });
+        for (const comparison of comparisons) {
+          if (!comparison.materiallyDiscrepant && !comparison.verifierReviewRequired && comparison.verifierFlags.length === 0 &&
+              comparison.verifierConfidence != null && comparison.verifierConfidence >= AI_EXAMINER_REVIEW_THRESHOLD) {
+            unresolvedVerificationKeys.delete(comparison.questionKey.toLocaleLowerCase("en"));
+          }
+        }
         secondPassExecution = {
           required: true,
           status: "COMPLETED",
@@ -339,6 +346,13 @@ export async function runAIExaminerEvaluation(evaluationId: string) {
         };
       }
     }
+
+    // Never overwrite primary marks with verifier marks. An absent, failed or
+    // disagreeing verifier must instead require explicit human review.
+    for (const row of questionRows) {
+      if (unresolvedVerificationKeys.has(row.questionKey.toLocaleLowerCase("en"))) row.reviewRequired = true;
+    }
+    secondPassExecution.unresolvedQuestionKeys = [...unresolvedVerificationKeys];
 
     const completedAt = new Date();
 
