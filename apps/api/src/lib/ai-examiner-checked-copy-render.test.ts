@@ -1,0 +1,64 @@
+import assert from "node:assert/strict";
+import test from "node:test";
+import { execFileSync } from "node:child_process";
+import { mkdtempSync, writeFileSync, readFileSync, rmSync } from "node:fs";
+import os from "node:os";
+import path from "node:path";
+import { renderAIExaminerCheckedCopy, type CheckedCopyInput } from "./ai-examiner-checked-copy.js";
+
+function twoPageFixture() {
+  const content="0 0 0 rg 40 300 80 12 re f";
+  const objects=[
+    "<< /Type /Catalog /Pages 2 0 R >>",
+    "<< /Type /Pages /Count 2 /Kids [3 0 R 4 0 R] >>",
+    "<< /Type /Page /Parent 2 0 R /MediaBox [0 0 400 400] /Contents 5 0 R >>",
+    "<< /Type /Page /Parent 2 0 R /MediaBox [0 0 400 400] /Contents 5 0 R >>",
+    "<< /Length "+content.length+" >>\nstream\n"+content+"\nendstream"
+  ];
+  let pdf="%PDF-1.4\n"; const offsets=[0];
+  objects.forEach((body,i)=>{offsets.push(pdf.length);pdf+=(i+1)+" 0 obj\n"+body+"\nendobj\n";});
+  const xref=pdf.length;
+  pdf+="xref\n0 6\n0000000000 65535 f \n"+offsets.slice(1).map(n=>String(n).padStart(10,"0")+" 00000 n \n").join("")+"trailer\n<< /Size 6 /Root 1 0 R >>\nstartxref\n"+xref+"\n%%EOF\n";
+  return Buffer.from(pdf,"ascii");
+}
+
+function hasTools(){try{execFileSync("magick",["-version"],{stdio:"ignore"});execFileSync("pdftoppm",["-v"],{stdio:"ignore"});return true;}catch{return false;}}
+const toolsAvailable=hasTools();
+const base:CheckedCopyInput={
+ source:{fileName:"synthetic.pdf",mimeType:"application/pdf",bytes:twoPageFixture()},
+ studentName:"Synthetic",examinationName:"Geometry",questions:[],totalMarks:4,maximumMarks:5,evaluationRevision:1,
+ annotations:[
+  {type:"TICK",approvalState:"APPROVED",anchor:{pageNumber:1,x:.5,y:.2,width:.05,height:.05}},
+  {type:"CROSS",approvalState:"APPROVED",anchor:{pageNumber:2,x:.7,y:.4,width:.05,height:.05}},
+  {type:"TICK",approvalState:"POSITION_REVIEW_REQUIRED",anchor:{pageNumber:2,x:.2,y:.5,width:.05,height:.05}},
+ ]
+};
+
+test("actual rendered PDF red pixels stay on the approved page and within tick/cross boxes",{skip:!toolsAvailable},async()=>{
+ const dir=mkdtempSync(path.join(os.tmpdir(),"checked-copy-geometry-"));
+ try{
+  const result=await renderAIExaminerCheckedCopy(base);
+  assert.equal(result.pageCount,2);
+  assert.equal(result.exactHintCount,2);
+  const output=path.join(dir,"checked.pdf");writeFileSync(output,result.pdf);
+  const prefix=path.join(dir,"page");execFileSync("pdftoppm",["-r","180","-png",output,prefix]);
+  for(const [page,box] of [[1,[.5,.2,.05,.05]],[2,[.7,.4,.05,.05]]] as const){
+   const png=prefix+"-"+page+".png";
+   const pixels=execFileSync("magick",[png,"-depth","8","rgb:-"],{maxBuffer:5_000_000});
+   const w=1000,h=1000;
+   assert.equal(pixels.length,w*h*3);
+   let count=0;
+   for(let i=0;i<pixels.length;i+=3){
+    const red=pixels[i]!,green=pixels[i+1]!,blue=pixels[i+2]!;
+    if(red>120&&red-green>65&&red-blue>65){
+     const x=(i/3)%w,y=Math.floor(i/3/w);count++;
+     assert.ok(x>=box[0]*w-2&&x<=(box[0]+box[2])*w+2&&y>=box[1]*h-2&&y<=(box[1]+box[3])*h+2,"red pixel outside approved box: "+page+":"+x+","+y);
+    }
+   }
+   assert.ok(count>10,"missing red symbol on page "+page);
+  }
+ }finally{rmSync(dir,{recursive:true,force:true});}
+});
+test("approved annotation on nonexistent page fails instead of silently omitting marks",{skip:!toolsAvailable},async()=>{
+ await assert.rejects(renderAIExaminerCheckedCopy({...base,annotations:[{type:"CROSS",approvalState:"APPROVED",anchor:{pageNumber:3,x:.2,y:.2,width:.05,height:.05}}]}),/invalid page or bounds/);
+});
