@@ -69,12 +69,28 @@ function verificationPrompt(input: AIExaminerProviderInput) {
   ].filter(Boolean).join("\n");
 }
 
+export function isIndependentVerifierConfiguration(input: {
+  primaryUrl?: string; primaryModel?: string;
+  verifierUrl?: string; verifierModel?: string; verifierKey?: string;
+}) {
+  if (!input.verifierUrl || !input.verifierModel?.trim() || !input.verifierKey?.trim()) return false;
+  try {
+    const verifier = new URL(input.verifierUrl);
+    if (verifier.protocol !== "https:" || verifier.username || verifier.password || verifier.hash) return false;
+    // Merely changing endpoint syntax or API credentials is not independent
+    // verification. Require a different model or a different provider origin.
+    const primary = input.primaryUrl ? new URL(input.primaryUrl) : null;
+    return !primary || primary.origin !== verifier.origin ||
+      input.primaryModel?.trim().toLowerCase() !== input.verifierModel.trim().toLowerCase();
+  } catch { return false; }
+}
+
 export function independentAIExaminerProviderConfigured() {
-  return Boolean(
-    env.AI_EXAMINER_SECOND_PASS_PROVIDER_URL &&
-    env.AI_EXAMINER_SECOND_PASS_API_KEY &&
-    env.AI_EXAMINER_SECOND_PASS_MODEL
-  );
+  return isIndependentVerifierConfiguration({
+    primaryUrl: env.AI_EXAMINER_PROVIDER_URL, primaryModel: env.AI_EXAMINER_MODEL,
+    verifierUrl: env.AI_EXAMINER_SECOND_PASS_PROVIDER_URL, verifierModel: env.AI_EXAMINER_SECOND_PASS_MODEL,
+    verifierKey: env.AI_EXAMINER_SECOND_PASS_API_KEY,
+  });
 }
 
 export async function evaluateWithIndependentAIExaminerProvider(
@@ -83,10 +99,10 @@ export async function evaluateWithIndependentAIExaminerProvider(
   const url = env.AI_EXAMINER_SECOND_PASS_PROVIDER_URL;
   const apiKey = env.AI_EXAMINER_SECOND_PASS_API_KEY;
   const model = env.AI_EXAMINER_SECOND_PASS_MODEL;
-  if (!url || !apiKey || !model) {
+  if (!url || !apiKey || !model || !independentAIExaminerProviderConfigured()) {
     throw new AIExaminerProviderError(
       "AI_EXAMINER_SECOND_PASS_PROVIDER_NOT_CONFIGURED",
-      "Independent AI Examiner verification provider is not configured",
+      "Independent AI Examiner verification requires an HTTPS endpoint and a distinct provider origin or model",
     );
   }
 
