@@ -576,7 +576,6 @@ export async function processInstitutionRazorpayWebhook(input: {
     where: { gatewayId_eventKey: { gatewayId: gateway.id, eventKey: key } },
     update: {},
     create: {
-    data: {
       organizationId: gateway.organizationId,
       gatewayId: gateway.id,
       provider: "RAZORPAY",
