@@ -8,7 +8,7 @@ for (const path of [resolve(process.cwd(), ".env"), resolve(currentDirectory, ".
 
 const optionalUrl = z.preprocess((value) => value === "" ? undefined : value, z.string().url().optional());
 const optionalString = z.preprocess((value) => value === "" ? undefined : value, z.string().optional());
-const schema = z.object({
+export const environmentSchema = z.object({
   NODE_ENV: z.enum(["development", "test", "production"]).default("development"),
   PORT: z.coerce.number().int().min(1).max(65535).default(4000),
   DATABASE_URL: z.string().url(),
@@ -138,7 +138,7 @@ const schema = z.object({
   if (value.RAZORPAY_KEY_ID && !value.RAZORPAY_KEY_ID.startsWith(`rzp_${value.RAZORPAY_MODE}_`)) context.addIssue({ code: "custom", path: ["RAZORPAY_KEY_ID"], message: `Razorpay key does not match ${value.RAZORPAY_MODE} mode` });
 });
 
-const parsed = schema.safeParse(process.env);
+const parsed = environmentSchema.safeParse(process.env);
 if (!parsed.success) {
   console.error("Invalid environment configuration", parsed.error.flatten().fieldErrors);
   process.exit(1);
