@@ -106,11 +106,16 @@ function normalizedEvidence(value: string | null | undefined) {
 function evidenceHint(hints: Hint[], evidenceText: string | null) {
   const evidence = normalizedEvidence(evidenceText);
   if (!evidence) return null;
-  return hints.find(hint => {
+  // Prefer a unique exact match over substring matches. Short fragments and
+  // repeated evidence cannot distinguish separate locations on a page.
+  const exact = hints.filter(hint => normalizedEvidence(hint.text) === evidence);
+  if (exact.length === 1) return exact[0]!;
+  if (exact.length > 1 || evidence.length < 8) return null;
+  const partial = hints.filter(hint => {
     const text = normalizedEvidence(hint.text);
-    if (!text) return false;
-    return text.includes(evidence) || evidence.includes(text);
-  }) ?? null;
+    return text.length >= 8 && (text.includes(evidence) || evidence.includes(text));
+  });
+  return partial.length === 1 ? partial[0]! : null;
 }
 
 function lastVisibleHint(hints: Hint[]) {
