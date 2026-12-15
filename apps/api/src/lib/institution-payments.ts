@@ -255,14 +255,7 @@ async function capturePayment(gatewayId: string, eventId: string, event: any) {
     where: { gatewayId, providerOrderId: String(payment.order_id) },
   });
   if (!order) return { handled: false, reason: "unknown_order" };
-  if (order.status === InstitutionPaymentOrderStatus.CAPTURED && order.providerPaymentId === String(payment.id)) {
-    return { handled: true, duplicate: true, orderId: order.id };
-  }
 
-  if (Number(payment.amount) !== order.amountPaise || String(payment.currency).toUpperCase() !== order.currency) {
-    await recordReviewRequired(order.id, order.organizationId, "PAYMENT_MISMATCH", "Captured provider payment does not match the local order", event as Prisma.InputJsonValue);
-    return { handled: true, reviewRequired: true, orderId: order.id };
-  }
 
   try {
     const result = await systemPrisma.$transaction(async tx => {
@@ -275,10 +268,28 @@ async function capturePayment(gatewayId: string, eventId: string, event: any) {
 
       const current = await tx.institutionPaymentOrder.findUnique({ where: { id: order.id } });
       if (!current) throw new AppError(404, "PAYMENT_ORDER_NOT_FOUND", "Payment order not found");
-      if (current.status === InstitutionPaymentOrderStatus.CAPTURED) {
-        return { paymentId: current.feePaymentId, duplicate: true };
+      if (current.feePaymentId || current.status === InstitutionPaymentOrderStatus.CAPTURED || current.status === InstitutionPaymentOrderStatus.REFUNDED) {
+        if (current.providerPaymentId === String(payment.id) && current.feePaymentId) {
+          return { paymentId: current.feePaymentId, duplicate: true };
+        }
+        await tx.auditLog.create({ data: {
+          organizationId: current.organizationId,
+          action: "ONLINE_FEE_PAYMENT_REVIEW_REQUIRED",
+          entity: "InstitutionPaymentOrder", entityId: current.id,
+          metadata: safeFinanceAuditMetadata({ code: "CAPTURE_IDENTITY_CONFLICT", existingPaymentId: current.providerPaymentId, receivedPaymentId: String(payment.id) }),
+        } });
+        return { paymentId: current.feePaymentId, reviewRequired: true, reason: "CAPTURE_IDENTITY_CONFLICT" };
       }
 
+      if (Number(payment.amount) !== current.amountPaise || String(payment.currency).toUpperCase() !== current.currency) {
+        await tx.institutionPaymentOrder.update({ where: { id: current.id }, data: {
+          status: InstitutionPaymentOrderStatus.REVIEW_REQUIRED, failureCode: "PAYMENT_MISMATCH",
+          failureMessage: "Captured provider payment does not match the local order", raw: event as Prisma.InputJsonValue,
+        } });
+        await tx.auditLog.create({ data: { organizationId: current.organizationId, action: "ONLINE_FEE_PAYMENT_REVIEW_REQUIRED",
+          entity: "InstitutionPaymentOrder", entityId: current.id, metadata: safeFinanceAuditMetadata({ code: "PAYMENT_MISMATCH" }) } });
+        return { paymentId: null, reviewRequired: true };
+      }
       const feeRows = await tx.$queryRaw<Array<{
         id: string;
         organizationId: string;
@@ -397,7 +408,7 @@ async function capturePayment(gatewayId: string, eventId: string, event: any) {
   } catch (error) {
     if (error instanceof Prisma.PrismaClientKnownRequestError && error.code === "P2002") {
       const refreshed = await systemPrisma.institutionPaymentOrder.findUnique({ where: { id: order.id } });
-      if (refreshed?.status === InstitutionPaymentOrderStatus.CAPTURED) {
+      if (refreshed?.status === InstitutionPaymentOrderStatus.CAPTURED && refreshed.providerPaymentId === String(payment.id)) {
         return { handled: true, duplicate: true, orderId: order.id, paymentId: refreshed.feePaymentId };
       }
     }
