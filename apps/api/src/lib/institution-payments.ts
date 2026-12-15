@@ -1,5 +1,6 @@
 import { env } from "../config.js";
 import crypto from "node:crypto";
+import { isDeepStrictEqual } from "node:util";
 import Razorpay from "razorpay";
 import {
   FeePaymentOffsetType,
@@ -111,9 +112,8 @@ export async function createInstitutionFeeCheckout(input: {
   }
 
   const storedKey = `${input.organizationId}:${input.idempotencyKey}`;
-  const existing = await systemPrisma.institutionPaymentOrder.findUnique({ where: { idempotencyKey: storedKey } });
-  if (existing) {
-    if (existing.organizationId !== input.organizationId || existing.payerUserId !== input.payerUserId || existing.feeId !== input.feeId || existing.amountPaise !== amountPaise) {
+  const reuseExisting = (existing: NonNullable<Awaited<ReturnType<typeof systemPrisma.institutionPaymentOrder.findUnique>>>) => {
+    if (existing.organizationId !== input.organizationId || existing.payerUserId !== input.payerUserId || existing.feeId !== input.feeId || existing.studentId !== input.studentId || existing.gatewayId !== gateway.id || existing.amountPaise !== amountPaise) {
       throw new AppError(409, "PAYMENT_IDEMPOTENCY_CONFLICT", "Idempotency key was already used for a different payment");
     }
     if (existing.providerOrderId && existing.status === InstitutionPaymentOrderStatus.CREATED) {
@@ -131,8 +131,10 @@ export async function createInstitutionFeeCheckout(input: {
         },
       };
     }
-    throw new AppError(409, "PAYMENT_ORDER_NOT_REUSABLE", "Create a new checkout attempt");
-  }
+    throw new AppError(409, "PAYMENT_ORDER_NOT_REUSABLE", "Checkout is pending or no longer reusable; reconcile before starting another attempt");
+  };
+  const existing = await systemPrisma.institutionPaymentOrder.findUnique({ where: { idempotencyKey: storedKey } });
+  if (existing) return reuseExisting(existing);
 
   const localOrder = await systemPrisma.institutionPaymentOrder.create({
     data: {
@@ -147,7 +149,17 @@ export async function createInstitutionFeeCheckout(input: {
       idempotencyKey: storedKey,
       status: InstitutionPaymentOrderStatus.CREATED,
     },
+  }).catch(async error => {
+    if (!(error instanceof Prisma.PrismaClientKnownRequestError) || error.code !== "P2002") throw error;
+    const winner = await systemPrisma.institutionPaymentOrder.findUnique({ where: { idempotencyKey: storedKey } });
+    if (!winner) throw error;
+    return null;
   });
+  if (!localOrder) {
+    const winner = await systemPrisma.institutionPaymentOrder.findUnique({ where: { idempotencyKey: storedKey } });
+    if (!winner) throw new AppError(409, "PAYMENT_ORDER_NOT_REUSABLE", "Concurrent checkout must be reconciled");
+    return reuseExisting(winner);
+  }
 
   try {
     const client = gatewayClient(gateway);
@@ -548,9 +560,11 @@ export async function processInstitutionRazorpayWebhook(input: {
   const prior = await systemPrisma.institutionPaymentWebhookEvent.findUnique({
     where: { gatewayId_eventKey: { gatewayId: gateway.id, eventKey: key } },
   });
-  if (prior?.processedAt) return { duplicate: true, eventType: prior.eventType };
 
-  const stored = prior ?? await systemPrisma.institutionPaymentWebhookEvent.create({
+  const stored = prior ?? await systemPrisma.institutionPaymentWebhookEvent.upsert({
+    where: { gatewayId_eventKey: { gatewayId: gateway.id, eventKey: key } },
+    update: {},
+    create: {
     data: {
       organizationId: gateway.organizationId,
       gatewayId: gateway.id,
@@ -559,8 +573,18 @@ export async function processInstitutionRazorpayWebhook(input: {
       eventType: String(event?.event ?? "unknown"),
       payload: event as Prisma.InputJsonValue,
     },
+  }).catch(async error => {
+    if (!(error instanceof Prisma.PrismaClientKnownRequestError) || error.code !== "P2002") throw error;
+    const winner = await systemPrisma.institutionPaymentWebhookEvent.findUnique({ where: { gatewayId_eventKey: { gatewayId: gateway.id, eventKey: key } } });
+    if (!winner) throw error;
+    return winner;
   });
+  // An event identifier must not be reused for a different signed payload.
+  if (stored.eventType !== String(event?.event ?? "unknown") || !isDeepStrictEqual(stored.payload, event)) {
+    throw new AppError(409, "PAYMENT_WEBHOOK_EVENT_CONFLICT", "Webhook identifier already belongs to different evidence");
+  }
 
+  if (stored.processedAt) return { duplicate: true, eventType: stored.eventType };
   let result: Record<string, unknown> = { handled: false };
   if (event?.event === "payment.captured") result = await capturePayment(gateway.id, stored.id, event);
   else if (event?.event === "payment.failed") result = await failPayment(gateway.id, event);
