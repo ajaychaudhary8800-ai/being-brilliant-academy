@@ -385,6 +385,16 @@ export async function renderAIExaminerCheckedCopy(input: CheckedCopyInput): Prom
   const directory=await mkdtemp(path.join(os.tmpdir(),"bba-checked-copy-"));
   try {
     const pages=await rasterizeSource(input.source,directory), hintsByQuestion=annotationHintsByQuestion(input.diagnostics);
+    for (const annotation of input.annotations ?? []) {
+      if (annotation.approvalState !== "APPROVED") continue;
+      const anchor = annotation.anchor;
+      if (!anchor || !Number.isInteger(anchor.pageNumber) || anchor.pageNumber < 1 || anchor.pageNumber > pages.length ||
+          ![anchor.x, anchor.y, anchor.width, anchor.height, anchor.rotation ?? 0].every(Number.isFinite) ||
+          anchor.x < 0 || anchor.y < 0 || anchor.width <= 0 || anchor.height <= 0 ||
+          anchor.x + anchor.width > 1.000000001 || anchor.y + anchor.height > 1.000000001) {
+        throw new Error("Approved checked-copy annotation has invalid page or bounds");
+      }
+    }
     let exactHintCount=0; const rendered:JpegPage[]=[];
     for(const [index,page] of pages.entries()){
       const overlay=overlaySvg(input,page,index,pages,hintsByQuestion); exactHintCount+=overlay.exactOnPage;
