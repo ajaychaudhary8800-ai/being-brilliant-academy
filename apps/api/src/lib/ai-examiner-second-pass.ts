@@ -62,13 +62,14 @@ export function decideAIExaminerSecondPass(input: {
   }
 
   for (const question of input.questions) {
-    let include = highStakes;
+    let include = highStakes || input.overallConfidence < threshold ||
+      (Boolean(input.omrReviewRequired) && !(input.omrQuestionKeys?.some(key => key.trim())));
 
-    if (!Number.isFinite(question.confidence) || question.confidence < threshold) {
+    if (!Number.isFinite(question.confidence) || question.confidence < threshold || question.confidence > 1) {
       reasons.add("LOW_QUESTION_CONFIDENCE");
       include = true;
     }
-    if (question.suggestedMarks == null) {
+    if (question.suggestedMarks == null || !Number.isFinite(question.suggestedMarks) || question.suggestedMarks < 0) {
       reasons.add("INCOMPLETE_MARKS");
       include = true;
     }
