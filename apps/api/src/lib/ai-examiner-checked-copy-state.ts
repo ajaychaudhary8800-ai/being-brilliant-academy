@@ -152,7 +152,7 @@ export function checkedCopyHintsFromDiagnostics(diagnostics: unknown) {
       if (!["TICK","CROSS","UNDERLINE","HIGHLIGHT","NOTE"].includes(kind)) continue;
       const pageNumber = Number(hint.pageNumber);
       const x = Number(hint.x), y = Number(hint.y), width = Number(hint.width), height = Number(hint.height);
-      if (![pageNumber,x,y,width,height].every(Number.isFinite) || pageNumber < 1) continue;
+      if (![pageNumber,x,y,width,height].every(Number.isFinite) || !Number.isInteger(pageNumber) || pageNumber < 1 || pageNumber > 1000) continue;
       if (x < 0 || y < 0 || width <= 0.002 || height <= 0.002 || x + width > 1.000001 || y + height > 1.000001) continue;
       hints.push({ kind: kind as Hint["kind"], pageNumber: Math.trunc(pageNumber), x, y, width, height, text: typeof hint.text === "string" ? concise(hint.text, 300) : null });
     }
@@ -206,7 +206,7 @@ function placeNearHint(
     ] : []),
   ];
   for (const candidate of candidates) {
-    if (besideOnly && (candidate.x < 0 || candidate.x + width > 1 || candidate.y < 0 || candidate.y + height > 1)) continue;
+    if (candidate.x < 0 || candidate.x + width > 1 || candidate.y < 0 || candidate.y + height > 1) continue;
     const row = {
       pageNumber: hint.pageNumber,
       x: clamp(candidate.x, 0, 1 - width),
@@ -273,7 +273,8 @@ export function autoPlaceCheckedCopyAnnotations(input: {
   occupied.push(...[...hintsByQuestion.values()].flat().filter(hint => hint.pageNumber <= input.sourcePageCount));
   const seededHintsByQuestion = new Map<string, Hint[]>();
   for (const row of input.annotations) {
-    if (row.approvalState === "REJECTED" || !row.questionKey || !row.anchor) continue;
+    if (row.approvalState !== "APPROVED" || !row.questionKey || !row.anchor) continue;
+    if (!checkedCopyAnchorSchema.safeParse(row.anchor).success || row.anchor.pageNumber > input.sourcePageCount) continue;
     const key = row.questionKey.toLocaleLowerCase("en");
     const existing = seededHintsByQuestion.get(key) ?? [];
     existing.push({
