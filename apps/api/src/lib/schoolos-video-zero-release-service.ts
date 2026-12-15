@@ -183,9 +183,10 @@ export async function decideSchoolOSZeroVideoRelease(
   });
   if(updated.count!==1)throw new AppError(409,"SCHOOLOS_VIDEO_HELD_BALANCE_INCONSISTENT",
    "Held prepaid minutes could not be verified");
-  await tx.schoolOSUsageReservation.update({where:{id:reservation.id},
+  const released=await tx.schoolOSUsageReservation.updateMany({where:{id:reservation.id,organizationId,metric,status:"RESERVED",balanceId:reservation.balanceId,units:reservation.units},
    data:{status:"RELEASED",releasedAt:now,releaseReason:("Signed host-only terminal evidence; "+comment.trim()).slice(0,500)},
   });
+  if(released.count!==1)throw new AppError(409,"SCHOOLOS_VIDEO_RESERVATION_CHANGED","Prepaid reservation changed during credit release");
   await tx.schoolOSVideoUsageReview.update({where:{id:row.id},
    data:{status:"RELEASED",reviewedBy:checkerId,reviewedAt:now,reviewComment:comment.trim()},
   });
