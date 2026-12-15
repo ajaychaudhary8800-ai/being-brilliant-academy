@@ -100,6 +100,25 @@ const schema = z.object({
   if (value.STORAGE_DRIVER === "s3" && (!value.AWS_REGION || !value.AWS_S3_BUCKET)) {
     context.addIssue({ code: "custom", path: ["STORAGE_DRIVER"], message: "S3 storage requires AWS_REGION and AWS_S3_BUCKET" });
   }
+  // Restricted core launch must fail closed even if a protected provider file
+  // accidentally contains active credentials. Conventional exams and ordinary
+  // LiveKit/LMS recording and playback are deliberately not restricted here.
+  if (value.SCHOOLOS_RESTRICTED_CORE_LAUNCH) {
+    const forbidden = [
+      "AI_EXAMINER_PROVIDER_URL", "AI_EXAMINER_API_KEY", "AI_EXAMINER_MODEL",
+      "AI_EXAMINER_SECOND_PASS_PROVIDER_URL", "AI_EXAMINER_SECOND_PASS_API_KEY", "AI_EXAMINER_SECOND_PASS_MODEL",
+      "AI_EXAMINER_CODE_RUNNER_URL", "AI_EXAMINER_CODE_RUNNER_TOKEN",
+      "SCHOOLOS_AI_METERING_TENANT_IDS",
+      "SCHOOLOS_VIDEO_WEBHOOK_ENABLED", "SCHOOLOS_VIDEO_EVIDENCE_TENANT_IDS",
+      "SCHOOLOS_VIDEO_SETTLEMENT_ENABLED", "SCHOOLOS_VIDEO_SETTLEMENT_TENANT_IDS",
+      "SCHOOLOS_VIDEO_ADMISSION_ENABLED", "SCHOOLOS_VIDEO_ADMISSION_TENANT_IDS",
+      "SCHOOLOS_VIDEO_ZERO_RELEASE_ENABLED", "SCHOOLOS_VIDEO_ZERO_RELEASE_TENANT_IDS",
+    ] as const;
+    for (const key of forbidden) {
+      if (value[key]) context.addIssue({ code: "custom", path: [key], message: "Disabled during restricted core launch" });
+    }
+    if (value.RAZORPAY_MODE === "live") context.addIssue({ code: "custom", path: ["RAZORPAY_MODE"], message: "Live collections disabled during restricted core launch" });
+  }
   const requireTogether = (keys: Array<keyof typeof value>, label: string) => {
     const configured = keys.filter((key) => Boolean(value[key]));
     if (configured.length && configured.length !== keys.length) context.addIssue({ code: "custom", path: [keys[0]], message: `${label} requires ${keys.join(", ")}` });
