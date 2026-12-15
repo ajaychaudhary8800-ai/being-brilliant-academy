@@ -10,6 +10,7 @@ import { Router } from "express";
 import { z } from "zod";
 import {
   autoPlaceCheckedCopyAnnotations,
+  requiresHumanCheckedCopyPlacement,
   CHECKED_COPY_AUTO_APPROVE_PLACEMENT_CONFIDENCE,
   checkedCopyAnchorSchema,
   checkedCopyAnnotationTypeSchema,
@@ -146,8 +147,7 @@ router.get("/evaluations/:evaluationId/checked-copy/review", async (req:AuthRequ
       .filter(row=>
         row.authorType===AIExaminerAnnotationAuthorType.AI &&
         row.approvalState===AIExaminerAnnotationApprovalState.AI_DRAFT &&
-        row.anchor &&
-        Number(row.anchor.placementConfidence??0)<CHECKED_COPY_AUTO_APPROVE_PLACEMENT_CONFIDENCE
+        (requiresHumanCheckedCopyPlacement(row.type) || !row.anchor || Number(row.anchor.placementConfidence??0)<CHECKED_COPY_AUTO_APPROVE_PLACEMENT_CONFIDENCE)
       )
       .map(row=>row.id);
     if(uncertainIds.length){
@@ -197,8 +197,7 @@ router.post("/checked-copy/revisions/:revisionId/auto-place", async (req:AuthReq
   const lowConfidenceExisting=revision.annotations.filter(row =>
     row.authorType===AIExaminerAnnotationAuthorType.AI &&
     row.approvalState===AIExaminerAnnotationApprovalState.AI_DRAFT &&
-    row.anchor &&
-    Number(row.anchor.placementConfidence??0)<CHECKED_COPY_AUTO_APPROVE_PLACEMENT_CONFIDENCE
+    (requiresHumanCheckedCopyPlacement(row.type) || !row.anchor || Number(row.anchor.placementConfidence??0)<CHECKED_COPY_AUTO_APPROVE_PLACEMENT_CONFIDENCE)
   );
   if(!placements.length&&!lowConfidenceExisting.length) return res.json({data:sanitizedRevision(revision),meta:{autoPlaced:0,reviewRequired:0}});
 
