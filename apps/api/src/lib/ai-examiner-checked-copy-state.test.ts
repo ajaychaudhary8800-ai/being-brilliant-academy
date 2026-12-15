@@ -343,3 +343,31 @@ test("high grading confidence does not approve misleading or overlapping red-pen
   }
   assert.equal(draft.find(a => a.type === "TOTAL_SCORE")?.marks, 4);
 });
+
+test("auto-placement does not propagate unapproved or out-of-page legacy anchors", () => {
+  for (const [approvalState, pageNumber] of [
+    ["AI_DRAFT", 1], ["POSITION_REVIEW_REQUIRED", 1], ["APPROVED", 3],
+  ] as const) {
+    const placements = autoPlaceCheckedCopyAnnotations({
+      diagnostics: {}, sourcePageCount: 2,
+      annotations: [
+        { id: "seed", questionKey: "Q1", type: "QUESTION_SCORE", approvalState,
+          anchor: { pageNumber, x: .4, y: .4, width: .1, height: .04 } },
+        { id: "target", questionKey: "Q1", type: "RUBRIC_NOTE",
+          approvalState: "POSITION_REVIEW_REQUIRED", anchor: null },
+      ],
+    });
+    assert.equal(placements.length, 0, approvalState + ":" + pageNumber);
+  }
+});
+
+test("fractional and excessive diagnostic page numbers cannot become valid page anchors", () => {
+  const draft = buildAIExaminerCheckedCopyDraft({
+    diagnostics: { questionDiagnostics: [{ questionKey: "Q1", annotationHints:
+      [1.5, 1001].map(pageNumber => ({ kind: "UNDERLINE", pageNumber, x: .2, y: .3, width: .2, height: .04 })) }] },
+    questions: [{ questionKey: "Q1", maxMarks: 2, finalMarks: 1 }],
+    totalMarks: 1, maximumMarks: 2, sourcePageCount: 2,
+  });
+  assert.equal(draft.filter(row => row.type === "UNDERLINE").length, 0);
+  assert.equal(draft.find(row => row.type === "QUESTION_SCORE")?.anchor, null);
+});
