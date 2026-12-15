@@ -29,3 +29,11 @@ test("restricted launch denies new online orders before provider or ledger acces
   assert.ok(!legacy.slice(legacy.indexOf('router.post("/razorpay/webhook"')).includes(guard));
   assert.ok(!institution.slice(institution.indexOf("export async function processInstitutionRazorpayWebhook")).includes(guard));
 });
+
+test("restricted mode disables AI routes and background work, not core routing", async () => {
+  const server = await read("../server.ts");
+  assert.match(server, /if \(env\.SCHOOLOS_RESTRICTED_CORE_LAUNCH\) return res\.status\(403\)/);
+  assert.match(server, /if \(env\.SCHOOLOS_RESTRICTED_CORE_LAUNCH \|\| aiExaminerWorkerRunning\) return;/);
+  assert.ok(server.includes('app.use("/api/v1/exam-workflow", examinationWorkflow);'));
+  assert.ok(server.includes('app.use("/api/v1/admin", onlyPaths(["/lms"], adminLms));'));
+});
