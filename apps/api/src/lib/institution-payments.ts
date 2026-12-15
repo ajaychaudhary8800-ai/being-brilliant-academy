@@ -1,3 +1,4 @@
+import { env } from "../config.js";
 import crypto from "node:crypto";
 import Razorpay from "razorpay";
 import {
@@ -90,6 +91,7 @@ export async function createInstitutionFeeCheckout(input: {
   amountPaise?: number;
   idempotencyKey: string;
 }) {
+  if (env.SCHOOLOS_RESTRICTED_CORE_LAUNCH) throw new AppError(409, "SCHOOLOS_COLLECTIONS_DISABLED", "Online collections are disabled for the restricted launch");
   const gateway = await gatewayForOrganization(input.organizationId);
   const ledger = await authoritativeFeeBalance(input.organizationId, input.feeId);
   if (ledger.fee.studentId !== input.studentId) throw new AppError(404, "FEE_NOT_FOUND", "Fee record not found");
