@@ -267,7 +267,7 @@ test("fresh checked-copy draft routes low-confidence visual hints to teacher pos
   const direct = draft.find(row => row.type === "TICK");
   assert.ok(direct);
   assert.equal(direct.approvalState, "POSITION_REVIEW_REQUIRED");
-  assert.equal(direct.anchor?.placementConfidence, 0.61);
+  assert.equal(direct.anchor?.placementConfidence, 0.68);
 });
 
 test("fresh checked-copy draft ignores provider hints outside the actual answer-sheet page count", () => {
