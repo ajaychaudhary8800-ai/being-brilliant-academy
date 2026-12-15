@@ -98,6 +98,7 @@ services:
     restart: unless-stopped
     environment:
       <<: *api-env
+      SCHOOLOS_RESTRICTED_CORE_LAUNCH: "${SCHOOLOS_RESTRICTED_CORE_LAUNCH:-false}"
       SCHOOLOS_V5_RAZORPAY_ENV_FILE: /run/secrets/schoolos-v5-razorpay-api.env
       SCHOOLOS_V5_LIVEKIT_ENV_FILE: /run/secrets/schoolos-v5-livekit-api.env
       SCHOOLOS_V5_APP_ENV_FILE: /run/secrets/schoolos-v5-app-api.env
