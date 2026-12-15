@@ -88,6 +88,7 @@ const schema = z.object({
   RAZORPAY_KEY_ID: optionalString,
   RAZORPAY_KEY_SECRET: optionalString,
   RAZORPAY_WEBHOOK_SECRET: optionalString,
+  SCHOOLOS_RESTRICTED_CORE_LAUNCH: z.enum(["true", "false"]).default("false").transform(value => value === "true"),
   RAZORPAY_MODE: z.enum(["test", "live"]).default("test"),
   PAYMENT_CREDENTIAL_ENCRYPTION_KEY: z.preprocess((value) => value === "" ? undefined : value, z.string().min(32).optional()),
   COMMERCIAL_DOCUMENT_ENCRYPTION_KEY: z.preprocess((value) => value === "" ? undefined : value, z.string().min(32).optional()),
