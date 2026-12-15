@@ -47,6 +47,17 @@ export function assertSchoolOSNativeLiveClassAdmissionAllowed(organizationId:str
   throw new AppError(409,"SCHOOLOS_VIDEO_NATIVE_CLASS_UNMETERED",
    "Paid video minutes require a quota-managed Meeting, not legacy unmetered native LMS classes");
 }
+export function assertReusableSchoolOSVideoHold(
+ previous:{status:string;units:number;actorId:string|null;balanceId:string},
+ window:{units:number},hostUserId:string,
+ bucket:{id:string;consumedUnits:number;grantedUnits:number},
+ settled:boolean,
+){
+ if(settled || previous.status!=="RESERVED" || previous.units!==window.units ||
+    previous.actorId!==hostUserId || previous.balanceId!==bucket.id ||
+    bucket.consumedUnits<previous.units || bucket.consumedUnits>bucket.grantedUnits)
+  throw new AppError(409,"SCHOOLOS_VIDEO_HELD_BALANCE_INCONSISTENT","Original prepaid reservation cannot be reused");
+}
 export function schoolOSVideoReservationWindow(meeting:{
  startsAt:Date;endsAt:Date;
 },now:Date){
@@ -114,8 +125,7 @@ export async function authorizeSchoolOSPrepaidVideoRoom(
    throw new AppError(409,"SCHOOLOS_VIDEO_PERIOD_UNAVAILABLE",
     "A single active prepaid period must cover the full room budget");
   const bucket=buckets[0]!;
-  if(previous && (previous.balanceId!==bucket.id || bucket.consumedUnits<previous.units || bucket.consumedUnits>bucket.grantedUnits))
-   throw new AppError(409,"SCHOOLOS_VIDEO_HELD_BALANCE_INCONSISTENT","Original prepaid reservation is not backed by the current room period");
+  if(previous)assertReusableSchoolOSVideoHold(previous,window,meeting.hostUserId,bucket,Boolean(settled));
   const verified=await tx.schoolOSUsageEvent.findFirst({where:{
    organizationId,balanceId:bucket.id,metric,kind:"GRANT",
    sourceInvoice:{is:{
