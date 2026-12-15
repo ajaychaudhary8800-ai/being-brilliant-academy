@@ -33,8 +33,16 @@ export class AIExaminerCodeRunnerError extends Error {
   }
 }
 
+export function isSecureCodeRunnerConfiguration(url?: string, token?: string) {
+  if (!url || !token?.trim()) return false;
+  try {
+    const endpoint = new URL(url);
+    return endpoint.protocol === "https:" && !endpoint.username && !endpoint.password && !endpoint.hash;
+  } catch { return false; }
+}
+
 export function aiExaminerCodeRunnerConfigured() {
-  return Boolean(env.AI_EXAMINER_CODE_RUNNER_URL && env.AI_EXAMINER_CODE_RUNNER_TOKEN);
+  return isSecureCodeRunnerConfiguration(env.AI_EXAMINER_CODE_RUNNER_URL, env.AI_EXAMINER_CODE_RUNNER_TOKEN);
 }
 
 export async function runAIExaminerCodeSandbox(request: AIExaminerCodeRunnerRequest): Promise<{
@@ -42,8 +50,8 @@ export async function runAIExaminerCodeSandbox(request: AIExaminerCodeRunnerRequ
   verification: AIExaminerCodeVerification;
 }> {
   const validated = validateAIExaminerCodeRunnerRequest(request);
-  if (!env.AI_EXAMINER_CODE_RUNNER_URL || !env.AI_EXAMINER_CODE_RUNNER_TOKEN) {
-    throw new AIExaminerCodeRunnerError("AI_EXAMINER_CODE_RUNNER_NOT_CONFIGURED", "Isolated code runner is not configured");
+  if (!env.AI_EXAMINER_CODE_RUNNER_URL || !env.AI_EXAMINER_CODE_RUNNER_TOKEN || !aiExaminerCodeRunnerConfigured()) {
+    throw new AIExaminerCodeRunnerError("AI_EXAMINER_CODE_RUNNER_NOT_CONFIGURED", "Isolated code runner requires a secure HTTPS endpoint and authentication");
   }
 
   const controller = new AbortController();
