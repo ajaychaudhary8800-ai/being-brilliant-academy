@@ -8,7 +8,7 @@ for (const path of [resolve(process.cwd(), ".env"), resolve(currentDirectory, ".
 
 const optionalUrl = z.preprocess((value) => value === "" ? undefined : value, z.string().url().optional());
 const optionalString = z.preprocess((value) => value === "" ? undefined : value, z.string().optional());
-const schema = z.object({
+export const environmentSchema = z.object({
   NODE_ENV: z.enum(["development", "test", "production"]).default("development"),
   PORT: z.coerce.number().int().min(1).max(65535).default(4000),
   DATABASE_URL: z.string().url(),
@@ -88,6 +88,7 @@ const schema = z.object({
   RAZORPAY_KEY_ID: optionalString,
   RAZORPAY_KEY_SECRET: optionalString,
   RAZORPAY_WEBHOOK_SECRET: optionalString,
+  SCHOOLOS_RESTRICTED_CORE_LAUNCH: z.enum(["true", "false"]).default("false").transform(value => value === "true"),
   RAZORPAY_MODE: z.enum(["test", "live"]).default("test"),
   PAYMENT_CREDENTIAL_ENCRYPTION_KEY: z.preprocess((value) => value === "" ? undefined : value, z.string().min(32).optional()),
   COMMERCIAL_DOCUMENT_ENCRYPTION_KEY: z.preprocess((value) => value === "" ? undefined : value, z.string().min(32).optional()),
@@ -98,6 +99,25 @@ const schema = z.object({
   }
   if (value.STORAGE_DRIVER === "s3" && (!value.AWS_REGION || !value.AWS_S3_BUCKET)) {
     context.addIssue({ code: "custom", path: ["STORAGE_DRIVER"], message: "S3 storage requires AWS_REGION and AWS_S3_BUCKET" });
+  }
+  // Restricted core launch must fail closed even if a protected provider file
+  // accidentally contains active credentials. Conventional exams and ordinary
+  // LiveKit/LMS recording and playback are deliberately not restricted here.
+  if (value.SCHOOLOS_RESTRICTED_CORE_LAUNCH) {
+    const forbidden = [
+      "AI_EXAMINER_PROVIDER_URL", "AI_EXAMINER_API_KEY", "AI_EXAMINER_MODEL",
+      "AI_EXAMINER_SECOND_PASS_PROVIDER_URL", "AI_EXAMINER_SECOND_PASS_API_KEY", "AI_EXAMINER_SECOND_PASS_MODEL",
+      "AI_EXAMINER_CODE_RUNNER_URL", "AI_EXAMINER_CODE_RUNNER_TOKEN",
+      "SCHOOLOS_AI_METERING_TENANT_IDS",
+      "SCHOOLOS_VIDEO_WEBHOOK_ENABLED", "SCHOOLOS_VIDEO_EVIDENCE_TENANT_IDS",
+      "SCHOOLOS_VIDEO_SETTLEMENT_ENABLED", "SCHOOLOS_VIDEO_SETTLEMENT_TENANT_IDS",
+      "SCHOOLOS_VIDEO_ADMISSION_ENABLED", "SCHOOLOS_VIDEO_ADMISSION_TENANT_IDS",
+      "SCHOOLOS_VIDEO_ZERO_RELEASE_ENABLED", "SCHOOLOS_VIDEO_ZERO_RELEASE_TENANT_IDS",
+    ] as const;
+    for (const key of forbidden) {
+      if (value[key]) context.addIssue({ code: "custom", path: [key], message: "Disabled during restricted core launch" });
+    }
+    if (value.RAZORPAY_MODE === "live") context.addIssue({ code: "custom", path: ["RAZORPAY_MODE"], message: "Live collections disabled during restricted core launch" });
   }
   const requireTogether = (keys: Array<keyof typeof value>, label: string) => {
     const configured = keys.filter((key) => Boolean(value[key]));
@@ -118,7 +138,7 @@ const schema = z.object({
   if (value.RAZORPAY_KEY_ID && !value.RAZORPAY_KEY_ID.startsWith(`rzp_${value.RAZORPAY_MODE}_`)) context.addIssue({ code: "custom", path: ["RAZORPAY_KEY_ID"], message: `Razorpay key does not match ${value.RAZORPAY_MODE} mode` });
 });
 
-const parsed = schema.safeParse(process.env);
+const parsed = environmentSchema.safeParse(process.env);
 if (!parsed.success) {
   console.error("Invalid environment configuration", parsed.error.flatten().fieldErrors);
   process.exit(1);

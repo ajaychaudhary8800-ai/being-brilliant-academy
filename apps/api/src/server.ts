@@ -258,7 +258,7 @@ app.get("/health/operational", async (_req, res) => {
     notificationDelivery: workerSnapshot("notificationDelivery", 2 * 60_000),
     saasLifecycle: workerSnapshot("saasLifecycle", 10 * 60_000),
     workflowAutomation: workerSnapshot("workflowAutomation", 10 * 60_000),
-    aiExaminer: workerSnapshot("aiExaminer", Math.max(60_000, env.AI_EXAMINER_WORKER_INTERVAL_MS * 12)),
+    ...(!env.SCHOOLOS_RESTRICTED_CORE_LAUNCH ? { aiExaminer: workerSnapshot("aiExaminer", Math.max(60_000, env.AI_EXAMINER_WORKER_INTERVAL_MS * 12)) } : {}),
     meetingReminders: workerSnapshot("meetingReminders", 15 * 60_000),
     deviceHub: workerSnapshot("deviceHub", Math.max(60_000, env.DEVICE_HUB_WORKER_INTERVAL_MS * 6)),
     ...(env.SCHOOLOS_VIDEO_ADMISSION_ENABLED || schoolOSVideoResidualWorkObserved ? { videoQuota: workerSnapshot("videoQuota", 2 * 60_000) } : {}),
@@ -324,6 +324,10 @@ app.use("/api/v1/admin", adminClassrooms);
 app.use("/api/v1/admin", adminAcademicOperations);
 app.use("/api/v1/admin", adminEducationMasters);
 app.use("/api/v1/exam-workflow", examinationWorkflow);
+app.use("/api/v1/ai-examiner", (req, res, next) => {
+  if (env.SCHOOLOS_RESTRICTED_CORE_LAUNCH) return res.status(403).json({ error: { code: "SCHOOLOS_AI_EXAMINER_DISABLED", message: "AI Examiner is disabled for the restricted launch" } });
+  next();
+});
 app.use("/api/v1/ai-examiner", aiExaminer);
 app.use("/api/v1/student", studentHomeworks);
 app.use("/api/v1/teacher", adminSubjectOptions);
@@ -587,7 +591,7 @@ deviceHubWorker.unref();
 
 let aiExaminerWorkerRunning = false;
 const runAIExaminerWorker = async () => {
-  if (aiExaminerWorkerRunning) return;
+  if (env.SCHOOLOS_RESTRICTED_CORE_LAUNCH || aiExaminerWorkerRunning) return;
   aiExaminerWorkerRunning = true;
   const finishMetric = startWorkerRun("ai_examiner");
   try {
