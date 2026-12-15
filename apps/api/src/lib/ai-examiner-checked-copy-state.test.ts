@@ -405,3 +405,41 @@ test("ambiguous repeated evidence stays provisional and does not override ordina
   assert.equal(note.approvalState, "POSITION_REVIEW_REQUIRED");
   assert.ok((note.anchor?.placementConfidence ?? 0) < .8);
 });
+
+test("crowded annotation placement searches nearby slots without overlap or rotation", () => {
+  const hints = [{ kind: "NOTE", pageNumber: 1, x: .4, y: .45, width: .2, height: .04, text: "localized answer evidence" }];
+  const placements = autoPlaceCheckedCopyAnnotations({
+    diagnostics: { questionDiagnostics: [{ questionKey: "Q1", annotationHints: hints }] },
+    sourcePageCount: 1,
+    annotations: Array.from({ length: 12 }, (_, index) => ({
+      id: String(index), questionKey: "Q1", type: "RUBRIC_NOTE" as const,
+      sourceEvidence: "localized answer evidence", approvalState: "POSITION_REVIEW_REQUIRED" as const, anchor: null,
+    })),
+  });
+  assert.ok(placements.length >= 8);
+  const occupied = [...hints.map(h => ({ ...h })), ...placements.map(p => p.anchor)];
+  for (const { anchor } of placements) {
+    assert.equal(anchor.rotation, 0);
+    assert.ok(anchor.x >= 0 && anchor.y >= 0 && anchor.x + anchor.width <= 1 && anchor.y + anchor.height <= 1);
+    assert.ok((anchor.placementConfidence ?? 1) < .8);
+    for (const other of occupied) {
+      if (other === anchor || other.pageNumber !== anchor.pageNumber) continue;
+      assert.ok(anchor.x >= other.x + other.width || anchor.x + anchor.width <= other.x ||
+        anchor.y >= other.y + other.height || anchor.y + anchor.height <= other.y);
+    }
+  }
+});
+
+test("fully occupied page leaves a rubric annotation unresolved instead of forcing overlap", () => {
+  const placements = autoPlaceCheckedCopyAnnotations({
+    diagnostics: { questionDiagnostics: [{ questionKey: "Q1", annotationHints: [
+      { kind: "NOTE", pageNumber: 1, x: .4, y: .45, width: .2, height: .04 },
+    ] }] }, sourcePageCount: 1,
+    annotations: [
+      { id: "occupied", questionKey: null, type: "RECTANGLE", approvalState: "APPROVED",
+        anchor: { pageNumber: 1, x: 0, y: 0, width: 1, height: 1 } },
+      { id: "target", questionKey: "Q1", type: "RUBRIC_NOTE", approvalState: "POSITION_REVIEW_REQUIRED", anchor: null },
+    ],
+  });
+  assert.equal(placements.length, 0);
+});
