@@ -113,3 +113,20 @@ export function decideAIExaminerSecondPass(input: {
     highStakes,
   };
 }
+
+export function unresolvedSecondPassQuestions(
+  targets: string[],
+  comparisons: Array<{ questionKey: string; materiallyDiscrepant: boolean; verifierReviewRequired: boolean; verifierFlags: string[]; verifierConfidence: number | null }>,
+  confidenceThreshold: number,
+) {
+  const unresolved = new Set(targets.map(key => key.toLocaleLowerCase("en")));
+  for (const comparison of comparisons) {
+    if (!comparison.materiallyDiscrepant && !comparison.verifierReviewRequired &&
+        comparison.verifierFlags.length === 0 && comparison.verifierConfidence != null &&
+        Number.isFinite(comparison.verifierConfidence) && comparison.verifierConfidence >= confidenceThreshold &&
+        comparison.verifierConfidence <= 1) {
+      unresolved.delete(comparison.questionKey.toLocaleLowerCase("en"));
+    }
+  }
+  return unresolved;
+}
