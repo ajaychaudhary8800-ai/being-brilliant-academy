@@ -326,8 +326,9 @@ app.use("/api/v1/admin", adminEducationMasters);
 app.use("/api/v1/exam-workflow", examinationWorkflow);
 app.use("/api/v1/ai-examiner", (req, res, next) => {
   if (env.SCHOOLOS_RESTRICTED_CORE_LAUNCH) return res.status(403).json({ error: { code: "SCHOOLOS_AI_EXAMINER_DISABLED", message: "AI Examiner is disabled for the restricted launch" } });
-  return aiExaminer(req, res, next);
+  next();
 });
+app.use("/api/v1/ai-examiner", aiExaminer);
 app.use("/api/v1/student", studentHomeworks);
 app.use("/api/v1/teacher", adminSubjectOptions);
 app.use("/api/v1/teacher", teacherHomeworks);
