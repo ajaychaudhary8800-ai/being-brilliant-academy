@@ -106,11 +106,16 @@ function normalizedEvidence(value: string | null | undefined) {
 function evidenceHint(hints: Hint[], evidenceText: string | null) {
   const evidence = normalizedEvidence(evidenceText);
   if (!evidence) return null;
-  return hints.find(hint => {
+  // Prefer a unique exact match over substring matches. Short fragments and
+  // repeated evidence cannot distinguish separate locations on a page.
+  const exact = hints.filter(hint => normalizedEvidence(hint.text) === evidence);
+  if (exact.length === 1) return exact[0]!;
+  if (exact.length > 1 || evidence.length < 8) return null;
+  const partial = hints.filter(hint => {
     const text = normalizedEvidence(hint.text);
-    if (!text) return false;
-    return text.includes(evidence) || evidence.includes(text);
-  }) ?? null;
+    return text.length >= 8 && (text.includes(evidence) || evidence.includes(text));
+  });
+  return partial.length === 1 ? partial[0]! : null;
 }
 
 function lastVisibleHint(hints: Hint[]) {
@@ -152,7 +157,7 @@ export function checkedCopyHintsFromDiagnostics(diagnostics: unknown) {
       if (!["TICK","CROSS","UNDERLINE","HIGHLIGHT","NOTE"].includes(kind)) continue;
       const pageNumber = Number(hint.pageNumber);
       const x = Number(hint.x), y = Number(hint.y), width = Number(hint.width), height = Number(hint.height);
-      if (![pageNumber,x,y,width,height].every(Number.isFinite) || pageNumber < 1) continue;
+      if (![pageNumber,x,y,width,height].every(Number.isFinite) || !Number.isInteger(pageNumber) || pageNumber < 1 || pageNumber > 1000) continue;
       if (x < 0 || y < 0 || width <= 0.002 || height <= 0.002 || x + width > 1.000001 || y + height > 1.000001) continue;
       hints.push({ kind: kind as Hint["kind"], pageNumber: Math.trunc(pageNumber), x, y, width, height, text: typeof hint.text === "string" ? concise(hint.text, 300) : null });
     }
@@ -203,10 +208,15 @@ function placeNearHint(
     { x: hint.x, y: hint.y - height - 0.008 },
     { x: 0.82 - width, y: hint.y + ordinal * (height + 0.012) },
     { x: 0.05, y: hint.y + ordinal * (height + 0.012) },
+    // Search nearby free slots on the same page, alternating above and below.
+    ...Array.from({ length: 4 }, (_, index) => index + 1).flatMap(step =>
+      [1, -1].flatMap(direction => [hint.x + hint.width + 0.012, hint.x - width - 0.012].map(x => ({
+        x, y: hint.y + direction * step * (height + 0.012),
+      })))), 
     ] : []),
   ];
   for (const candidate of candidates) {
-    if (besideOnly && (candidate.x < 0 || candidate.x + width > 1 || candidate.y < 0 || candidate.y + height > 1)) continue;
+    if (candidate.x < 0 || candidate.x + width > 1 || candidate.y < 0 || candidate.y + height > 1) continue;
     const row = {
       pageNumber: hint.pageNumber,
       x: clamp(candidate.x, 0, 1 - width),
@@ -218,7 +228,7 @@ function placeNearHint(
       occupied.push(row);
       return checkedCopyAnchorSchema.parse({
         ...row,
-        rotation: besideOnly ? 0 : ordinal % 2 ? 1.2 : -1.2,
+        rotation: 0,
         placementConfidence: Math.min(placementConfidence, CHECKED_COPY_UNVERIFIED_PLACEMENT_CONFIDENCE),
         evidenceText,
       });
@@ -241,7 +251,7 @@ function placeTotalScore(sourcePageCount: number, occupied: OccupiedAnchor[]) {
       occupied.push(row);
       return checkedCopyAnchorSchema.parse({
         ...row,
-        rotation: -1.5,
+        rotation: 0,
         placementConfidence: 0.9,
         evidenceText: null,
       });
@@ -273,7 +283,8 @@ export function autoPlaceCheckedCopyAnnotations(input: {
   occupied.push(...[...hintsByQuestion.values()].flat().filter(hint => hint.pageNumber <= input.sourcePageCount));
   const seededHintsByQuestion = new Map<string, Hint[]>();
   for (const row of input.annotations) {
-    if (row.approvalState === "REJECTED" || !row.questionKey || !row.anchor) continue;
+    if (row.approvalState !== "APPROVED" || !row.questionKey || !row.anchor) continue;
+    if (!checkedCopyAnchorSchema.safeParse(row.anchor).success || row.anchor.pageNumber > input.sourcePageCount) continue;
     const key = row.questionKey.toLocaleLowerCase("en");
     const existing = seededHintsByQuestion.get(key) ?? [];
     existing.push({

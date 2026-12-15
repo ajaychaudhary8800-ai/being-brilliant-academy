@@ -343,3 +343,103 @@ test("high grading confidence does not approve misleading or overlapping red-pen
   }
   assert.equal(draft.find(a => a.type === "TOTAL_SCORE")?.marks, 4);
 });
+
+test("auto-placement does not propagate unapproved or out-of-page legacy anchors", () => {
+  for (const [approvalState, pageNumber] of [
+    ["AI_DRAFT", 1], ["POSITION_REVIEW_REQUIRED", 1], ["APPROVED", 3],
+  ] as const) {
+    const placements = autoPlaceCheckedCopyAnnotations({
+      diagnostics: {}, sourcePageCount: 2,
+      annotations: [
+        { id: "seed", questionKey: "Q1", type: "QUESTION_SCORE", approvalState,
+          anchor: { pageNumber, x: .4, y: .4, width: .1, height: .04 } },
+        { id: "target", questionKey: "Q1", type: "RUBRIC_NOTE",
+          approvalState: "POSITION_REVIEW_REQUIRED", anchor: null },
+      ],
+    });
+    assert.equal(placements.length, 0, approvalState + ":" + pageNumber);
+  }
+});
+
+test("fractional and excessive diagnostic page numbers cannot become valid page anchors", () => {
+  const draft = buildAIExaminerCheckedCopyDraft({
+    diagnostics: { questionDiagnostics: [{ questionKey: "Q1", annotationHints:
+      [1.5, 1001].map(pageNumber => ({ kind: "UNDERLINE", pageNumber, x: .2, y: .3, width: .2, height: .04 })) }] },
+    questions: [{ questionKey: "Q1", maxMarks: 2, finalMarks: 1 }],
+    totalMarks: 1, maximumMarks: 2, sourcePageCount: 2,
+  });
+  assert.equal(draft.filter(row => row.type === "UNDERLINE").length, 0);
+  assert.equal(draft.find(row => row.type === "QUESTION_SCORE")?.anchor, null);
+});
+
+test("unique exact evidence takes precedence over an earlier substring on another page", () => {
+  const draft = buildAIExaminerCheckedCopyDraft({
+    diagnostics: { questionDiagnostics: [{ questionKey: "Q1", annotationHints: [
+      { kind: "NOTE", pageNumber: 1, x: .3, y: .3, width: .2, height: .04, text: "current = 2 A in the first branch" },
+      { kind: "NOTE", pageNumber: 2, x: .3, y: .3, width: .2, height: .04, text: "current = 2 A" },
+    ] }] },
+    questions: [{ questionKey: "Q1", maxMarks: 2, finalMarks: 1, rubricBreakdown: [
+      { criterion: "Current", maxMarks: 2, awardedMarks: 1, rationale: "", evidenceText: "current = 2 A" },
+    ] }],
+    totalMarks: 1, maximumMarks: 2, sourcePageCount: 2,
+  });
+  const note = draft.find(row => row.type === "RUBRIC_NOTE")!;
+  assert.equal(note.anchor?.pageNumber, 2);
+  assert.equal(note.approvalState, "POSITION_REVIEW_REQUIRED");
+});
+
+test("ambiguous repeated evidence stays provisional and does not override ordinal placement", () => {
+  const draft = buildAIExaminerCheckedCopyDraft({
+    diagnostics: { questionDiagnostics: [{ questionKey: "Q1", annotationHints: [
+      { kind: "NOTE", pageNumber: 1, x: .3, y: .3, width: .2, height: .04, text: "different answer region" },
+      { kind: "NOTE", pageNumber: 2, x: .3, y: .3, width: .2, height: .04, text: "current = 2 A" },
+      { kind: "NOTE", pageNumber: 3, x: .3, y: .3, width: .2, height: .04, text: "current = 2 A" },
+    ] }] },
+    questions: [{ questionKey: "Q1", maxMarks: 2, finalMarks: 1, rubricBreakdown: [
+      { criterion: "Current", maxMarks: 2, awardedMarks: 1, rationale: "", evidenceText: "current = 2 A" },
+    ] }],
+    totalMarks: 1, maximumMarks: 2, sourcePageCount: 3,
+  });
+  const note = draft.find(row => row.type === "RUBRIC_NOTE")!;
+  assert.equal(note.anchor?.pageNumber, 1);
+  assert.equal(note.approvalState, "POSITION_REVIEW_REQUIRED");
+  assert.ok((note.anchor?.placementConfidence ?? 0) < .8);
+});
+
+test("crowded annotation placement searches nearby slots without overlap or rotation", () => {
+  const hints = [{ kind: "NOTE", pageNumber: 1, x: .4, y: .45, width: .2, height: .04, text: "localized answer evidence" }];
+  const placements = autoPlaceCheckedCopyAnnotations({
+    diagnostics: { questionDiagnostics: [{ questionKey: "Q1", annotationHints: hints }] },
+    sourcePageCount: 1,
+    annotations: Array.from({ length: 12 }, (_, index) => ({
+      id: String(index), questionKey: "Q1", type: "RUBRIC_NOTE" as const,
+      sourceEvidence: "localized answer evidence", approvalState: "POSITION_REVIEW_REQUIRED" as const, anchor: null,
+    })),
+  });
+  assert.ok(placements.length >= 8);
+  const occupied = [...hints.map(h => ({ ...h })), ...placements.map(p => p.anchor)];
+  for (const { anchor } of placements) {
+    assert.equal(anchor.rotation, 0);
+    assert.ok(anchor.x >= 0 && anchor.y >= 0 && anchor.x + anchor.width <= 1 && anchor.y + anchor.height <= 1);
+    assert.ok((anchor.placementConfidence ?? 1) < .8);
+    for (const other of occupied) {
+      if (other === anchor || other.pageNumber !== anchor.pageNumber) continue;
+      assert.ok(anchor.x >= other.x + other.width || anchor.x + anchor.width <= other.x ||
+        anchor.y >= other.y + other.height || anchor.y + anchor.height <= other.y);
+    }
+  }
+});
+
+test("fully occupied page leaves a rubric annotation unresolved instead of forcing overlap", () => {
+  const placements = autoPlaceCheckedCopyAnnotations({
+    diagnostics: { questionDiagnostics: [{ questionKey: "Q1", annotationHints: [
+      { kind: "NOTE", pageNumber: 1, x: .4, y: .45, width: .2, height: .04 },
+    ] }] }, sourcePageCount: 1,
+    annotations: [
+      { id: "occupied", questionKey: null, type: "RECTANGLE", approvalState: "APPROVED",
+        anchor: { pageNumber: 1, x: 0, y: 0, width: 1, height: 1 } },
+      { id: "target", questionKey: "Q1", type: "RUBRIC_NOTE", approvalState: "POSITION_REVIEW_REQUIRED", anchor: null },
+    ],
+  });
+  assert.equal(placements.length, 0);
+});
