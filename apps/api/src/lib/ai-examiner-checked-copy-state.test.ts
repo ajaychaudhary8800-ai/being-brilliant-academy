@@ -48,7 +48,7 @@ test("checked-copy rubric notes anchor only when localized evidence is available
 
   const localized = draft.find(row => row.type === "RUBRIC_NOTE" && row.rubricCriterion === "Simultaneous equation solution");
   assert.ok(localized);
-  assert.equal(localized.approvalState, "AI_DRAFT");
+  assert.equal(localized.approvalState, "POSITION_REVIEW_REQUIRED");
   assert.equal(localized.anchor?.pageNumber, 1);
   assert.equal(localized.sourceEvidence, "I1 = 3.0 A and I2 = 2.0 A");
   assert.equal(localized.marks, 0);
@@ -208,8 +208,8 @@ test("fresh checked-copy draft places question score beside the last visible evi
   const score = draft.find(row => row.type === "QUESTION_SCORE");
   assert.ok(score);
   assert.equal(score.anchor?.pageNumber, 2);
-  assert.equal(score.approvalState, "AI_DRAFT");
-  assert.ok((score.anchor?.placementConfidence ?? 0) >= 0.8);
+  assert.equal(score.approvalState, "POSITION_REVIEW_REQUIRED");
+  assert.ok((score.anchor?.placementConfidence ?? 0) < 0.8);
 });
 
 test("fresh checked-copy draft uses NOTE as a locator without rendering duplicate note text", () => {
@@ -238,8 +238,8 @@ test("fresh checked-copy draft uses NOTE as a locator without rendering duplicat
   const correction = draft.find(row => row.type === "ERROR_LABEL");
   assert.ok(correction);
   assert.equal(correction.anchor?.pageNumber, 1);
-  assert.equal(correction.approvalState, "AI_DRAFT");
-  assert.ok((correction.anchor?.placementConfidence ?? 0) >= 0.8);
+  assert.equal(correction.approvalState, "POSITION_REVIEW_REQUIRED");
+  assert.ok((correction.anchor?.placementConfidence ?? 0) < 0.8);
 });
 
 
@@ -267,7 +267,7 @@ test("fresh checked-copy draft routes low-confidence visual hints to teacher pos
   const direct = draft.find(row => row.type === "TICK");
   assert.ok(direct);
   assert.equal(direct.approvalState, "POSITION_REVIEW_REQUIRED");
-  assert.equal(direct.anchor?.placementConfidence, 0.61);
+  assert.equal(direct.anchor?.placementConfidence, 0.68);
 });
 
 test("fresh checked-copy draft ignores provider hints outside the actual answer-sheet page count", () => {
@@ -319,4 +319,27 @@ test("auto-place never uses diagnostic hints beyond the source page count", () =
     }],
   });
   assert.equal(placements.length, 0);
+});
+
+test("high grading confidence does not approve misleading or overlapping red-pen positions", () => {
+  const hints = [
+    { kind: "TICK", pageNumber: 1, x: .10, y: .20, width: .18, height: .03, text: "x = 15/3" },
+    { kind: "CROSS", pageNumber: 1, x: .10, y: .24, width: .12, height: .03, text: "x = 6" },
+  ];
+  const draft = buildAIExaminerCheckedCopyDraft({
+    diagnostics: { questionDiagnostics: [{ questionKey: "Q1", annotationHints: hints }] },
+    questions: [{ questionKey: "Q1", maxMarks: 5, finalMarks: 4, confidence: .95, feedback: "Final answer should be x = 5." }],
+    totalMarks: 4, maximumMarks: 5, sourcePageCount: 1,
+  });
+  for (const kind of ["TICK", "CROSS"] as const) {
+    const row = draft.find(a => a.type === kind)!;
+    assert.equal(row.approvalState, "POSITION_REVIEW_REQUIRED");
+    assert.ok(row.anchor);
+    const anchor = row.anchor!;
+    assert.ok((anchor.placementConfidence ?? 1) < .8);
+    for (const hint of hints) {
+      assert.ok(anchor.x >= hint.x + hint.width || anchor.x + anchor.width <= hint.x || anchor.y >= hint.y + hint.height || anchor.y + anchor.height <= hint.y);
+    }
+  }
+  assert.equal(draft.find(a => a.type === "TOTAL_SCORE")?.marks, 4);
 });
