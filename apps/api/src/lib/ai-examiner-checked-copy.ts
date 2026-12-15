@@ -272,8 +272,8 @@ function freehandPoints(vectorData: unknown) {
 function persistedAnnotationSvg(annotation: CheckedCopyPersistedAnnotation, page: PageRaster) {
   const anchor = annotation.anchor;
   if (!anchor) return "";
-  const x = clamp(anchor.x) * page.width, y = clamp(anchor.y) * page.height;
-  const width = Math.max(8, clamp(anchor.width) * page.width), height = Math.max(8, clamp(anchor.height) * page.height);
+  const x = anchor.x * page.width, y = anchor.y * page.height;
+  const width = anchor.width * page.width, height = anchor.height * page.height;
   const rotation = Number(anchor.rotation ?? 0);
   const stroke = Math.max(3, Math.round(page.width / 430));
   const centerX = x + width / 2, centerY = y + height / 2;
@@ -294,20 +294,26 @@ function persistedAnnotationSvg(annotation: CheckedCopyPersistedAnnotation, page
     const x2 = x + width, y2 = y + height;
     return `${rotateOpen}<defs><marker id="arrowhead" markerWidth="8" markerHeight="6" refX="7" refY="3" orient="auto"><path d="M0,0 L8,3 L0,6 Z" fill="${RED}"/></marker></defs><path d="M ${x} ${y} L ${x2} ${y2}" fill="none" stroke="${RED}" stroke-width="${stroke}" marker-end="url(#arrowhead)"/>${close}`;
   }
-  if (annotation.type === "CROSS") {
-    const size = Math.max(1, Math.min(width, height, page.width * .035) - 2 * (stroke + 1));
-    return `${rotateOpen}<g stroke="${RED}" fill="none" stroke-linecap="round"><path d="M ${x} ${y+1} Q ${x+size*.48} ${y+size*.48} ${x+size} ${y+size}" stroke-width="${stroke+1}"/><path d="M ${x+size} ${y} Q ${x+size*.55} ${y+size*.44} ${x+1} ${y+size}" stroke-width="${stroke+1}"/><path d="M ${x+1.2} ${y+2} L ${x+size-1} ${y+size-1}" stroke-opacity=".14" stroke-width="${Math.max(1,stroke*.6)}"/></g>${close}`;
-  }
-  if (annotation.type === "TICK") {
-    const size = Math.max(1, Math.min(width, height, page.width * .035) - 2 * (stroke + 2));
-    return `${rotateOpen}<path d="M ${x} ${y + size*.58} Q ${x+size*.16} ${y+size*.76} ${x+size*.32} ${y+size} Q ${x+size*.62} ${y+size*.48} ${x+size} ${y}" fill="none" stroke="${RED}" stroke-width="${stroke+2}" stroke-linecap="round" stroke-linejoin="round"/><path d="M ${x+1} ${y + size*.60} Q ${x+size*.17} ${y+size*.77} ${x+size*.33} ${y+size-1}" fill="none" stroke="${RED}" stroke-opacity=".17" stroke-width="${Math.max(1,stroke*.65)}" stroke-linecap="round"/>${close}`;
+  if (annotation.type === "CROSS" || annotation.type === "TICK") {
+    // Fit the complete stroke, including round caps, inside the approved box.
+    const size = Math.min(width, height, page.width * .035);
+    const pen = Math.min(stroke + 1, size * .12);
+    const span = size - 2 * pen;
+    const left = centerX - span / 2, top = centerY - span / 2;
+    const right = left + span, bottom = top + span;
+    const d = annotation.type === "CROSS"
+      ? `M ${left} ${top} L ${right} ${bottom} M ${right} ${top} L ${left} ${bottom}`
+      : `M ${left} ${top + span*.58} L ${left + span*.32} ${bottom} L ${right} ${top}`;
+    return `${rotateOpen}<path d="${d}" fill="none" stroke="${RED}" stroke-width="${pen}" stroke-linecap="round" stroke-linejoin="round"/>${close}`;
   }
   const fallback = annotation.type === "QUESTION_MARK" ? "?" : annotation.type === "STEP_MARK" ? "+1" : checkedCopyDisplayText(annotation);
-  const text = xml(compact(fallback, 100));
+  const text = compact(fallback, 100);
   if (!text) return "";
-  const font = Math.max(22, page.width * (["QUESTION_SCORE","PAGE_SCORE","TOTAL_SCORE"].includes(annotation.type) ? .025 : .021));
+  // Scale text to the approved rectangle rather than painting beyond it.
   const lines = wrap(text, 42, 3);
-  return `${rotateOpen}${teacherPenTextSvg(lines, x, y, font, ["QUESTION_SCORE","PAGE_SCORE","TOTAL_SCORE"].includes(annotation.type))}${close}`;
+  const longest = Math.max(1, ...lines.map(line => line.length));
+  const font = Math.min(page.width * .025, width / (longest * .8 + 2), height / (lines.length * 1.35 + .5));
+  return `${rotateOpen}${teacherPenTextSvg(lines, x + font*.3, y + font*.15, font, ["QUESTION_SCORE","PAGE_SCORE","TOTAL_SCORE"].includes(annotation.type))}${close}`;
 }
 
 function marginCallout(question: CheckedCopyQuestion, page: PageRaster, slot: number) {
