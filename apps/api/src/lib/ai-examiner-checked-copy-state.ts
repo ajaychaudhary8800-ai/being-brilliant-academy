@@ -218,7 +218,7 @@ function placeNearHint(
       occupied.push(row);
       return checkedCopyAnchorSchema.parse({
         ...row,
-        rotation: ordinal % 2 ? 1.2 : -1.2,
+        rotation: besideOnly ? 0 : ordinal % 2 ? 1.2 : -1.2,
         placementConfidence: Math.min(placementConfidence, CHECKED_COPY_UNVERIFIED_PLACEMENT_CONFIDENCE),
         evidenceText,
       });
@@ -270,6 +270,7 @@ export function autoPlaceCheckedCopyAnnotations(input: {
   // Older evaluation revisions may predate diagnostic annotation hints. In that case,
   // reuse trusted, already-positioned annotations for the same question as low-confidence
   // spatial seeds rather than forcing the teacher to place every remaining rubric mark.
+  occupied.push(...[...hintsByQuestion.values()].flat().filter(hint => hint.pageNumber <= input.sourcePageCount));
   const seededHintsByQuestion = new Map<string, Hint[]>();
   for (const row of input.annotations) {
     if (row.approvalState === "REJECTED" || !row.questionKey || !row.anchor) continue;
@@ -338,13 +339,14 @@ export function buildAIExaminerCheckedCopyDraft(input: {
 }) {
   const hintsByQuestion = checkedCopyHintsFromDiagnostics(input.diagnostics);
   const annotations: CheckedCopyDraftAnnotation[] = [];
-  const occupied: OccupiedAnchor[] = [];
+  const occupied: OccupiedAnchor[] = [...hintsByQuestion.values()].flat()
+    .filter(hint => !input.sourcePageCount || hint.pageNumber <= input.sourcePageCount)
+    .map(({ pageNumber, x, y, width, height }) => ({ pageNumber, x, y, width, height }));
   let order = 0;
 
   for (const question of input.questions) {
     const key = question.questionKey.toLocaleLowerCase("en");
     const hints = (hintsByQuestion.get(key) ?? []).filter(hint => !input.sourcePageCount || hint.pageNumber <= input.sourcePageCount);
-    occupied.push(...hints.map(hint => ({ pageNumber: hint.pageNumber, x: hint.x, y: hint.y, width: hint.width, height: hint.height })));
     for (const hint of hints) {
       // NOTE hints are semantic locators for rubric/error comments. Rendering them directly
       // duplicates the teacher comment and makes a fresh AI-checked copy unnecessarily noisy.
