@@ -400,7 +400,7 @@ export async function renderAIExaminerCheckedCopy(input: CheckedCopyInput): Prom
       const overlay=overlaySvg(input,page,index,pages,hintsByQuestion); exactHintCount+=overlay.exactOnPage;
       const overlayPath=path.join(directory,`overlay-${index+1}.svg`),outputPath=path.join(directory,`checked-${String(index+1).padStart(3,"0")}.jpg`);
       await writeFile(overlayPath,overlay.svg,"utf8");
-      await command("magick",[page.sourcePath,overlayPath,"-compose","over","-composite","-colorspace","sRGB","-strip","-quality","92",outputPath]);
+      await command("magick",[page.sourcePath,"-background","none",overlayPath,"-compose","over","-composite","-colorspace","sRGB","-type","TrueColor","-strip","-quality","92",outputPath]);
       rendered.push({bytes:await readFile(outputPath),width:page.width,height:page.height});
     }
     const approved=input.annotations?.filter(annotation=>annotation.approvalState==="APPROVED")??[];
