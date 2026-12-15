@@ -371,3 +371,37 @@ test("fractional and excessive diagnostic page numbers cannot become valid page 
   assert.equal(draft.filter(row => row.type === "UNDERLINE").length, 0);
   assert.equal(draft.find(row => row.type === "QUESTION_SCORE")?.anchor, null);
 });
+
+test("unique exact evidence takes precedence over an earlier substring on another page", () => {
+  const draft = buildAIExaminerCheckedCopyDraft({
+    diagnostics: { questionDiagnostics: [{ questionKey: "Q1", annotationHints: [
+      { kind: "NOTE", pageNumber: 1, x: .3, y: .3, width: .2, height: .04, text: "current = 2 A in the first branch" },
+      { kind: "NOTE", pageNumber: 2, x: .3, y: .3, width: .2, height: .04, text: "current = 2 A" },
+    ] }] },
+    questions: [{ questionKey: "Q1", maxMarks: 2, finalMarks: 1, rubricBreakdown: [
+      { criterion: "Current", maxMarks: 2, awardedMarks: 1, rationale: "", evidenceText: "current = 2 A" },
+    ] }],
+    totalMarks: 1, maximumMarks: 2, sourcePageCount: 2,
+  });
+  const note = draft.find(row => row.type === "RUBRIC_NOTE")!;
+  assert.equal(note.anchor?.pageNumber, 2);
+  assert.equal(note.approvalState, "POSITION_REVIEW_REQUIRED");
+});
+
+test("ambiguous repeated evidence stays provisional and does not override ordinal placement", () => {
+  const draft = buildAIExaminerCheckedCopyDraft({
+    diagnostics: { questionDiagnostics: [{ questionKey: "Q1", annotationHints: [
+      { kind: "NOTE", pageNumber: 1, x: .3, y: .3, width: .2, height: .04, text: "different answer region" },
+      { kind: "NOTE", pageNumber: 2, x: .3, y: .3, width: .2, height: .04, text: "current = 2 A" },
+      { kind: "NOTE", pageNumber: 3, x: .3, y: .3, width: .2, height: .04, text: "current = 2 A" },
+    ] }] },
+    questions: [{ questionKey: "Q1", maxMarks: 2, finalMarks: 1, rubricBreakdown: [
+      { criterion: "Current", maxMarks: 2, awardedMarks: 1, rationale: "", evidenceText: "current = 2 A" },
+    ] }],
+    totalMarks: 1, maximumMarks: 2, sourcePageCount: 3,
+  });
+  const note = draft.find(row => row.type === "RUBRIC_NOTE")!;
+  assert.equal(note.anchor?.pageNumber, 1);
+  assert.equal(note.approvalState, "POSITION_REVIEW_REQUIRED");
+  assert.ok((note.anchor?.placementConfidence ?? 0) < .8);
+});
