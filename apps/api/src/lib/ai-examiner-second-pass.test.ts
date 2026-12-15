@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import test from "node:test";
-import { decideAIExaminerSecondPass } from "./ai-examiner-second-pass.js";
+import { decideAIExaminerSecondPass, unresolvedSecondPassQuestions } from "./ai-examiner-second-pass.js";
 
 test("high-stakes assessments route every question through second-pass verification", () => {
   const decision = decideAIExaminerSecondPass({
@@ -140,4 +140,22 @@ test("unknown OMR scope and invalid score data cannot bypass second pass", () =>
   assert.deepEqual(decision.questionKeys, ["Q1", "Q2"]);
   assert.ok(decision.reasons.includes("INCOMPLETE_MARKS"));
   assert.ok(decision.reasons.includes("LOW_QUESTION_CONFIDENCE"));
+});
+
+test("failed or unavailable verifier leaves every target unresolved", () => {
+  assert.deepEqual([...unresolvedSecondPassQuestions(["Q1","Q2"], [], .85)], ["q1","q2"]);
+});
+
+test("only reliable agreement resolves independent verification review", () => {
+  const good = { materiallyDiscrepant: false, verifierReviewRequired: false, verifierFlags: [], verifierConfidence: .95 };
+  const targets = ["Q1","Q2","Q3","Q4","Q5","Q6","Q7"];
+  const results = [
+    { ...good, questionKey: "Q1" },
+    { ...good, questionKey: "Q2", materiallyDiscrepant: true },
+    { ...good, questionKey: "Q3", verifierReviewRequired: true },
+    { ...good, questionKey: "Q4", verifierFlags: ["UNCLEAR"] },
+    { ...good, questionKey: "Q5", verifierConfidence: .5 },
+    { ...good, questionKey: "Q6", verifierConfidence: 1.5 },
+  ];
+  assert.deepEqual([...unresolvedSecondPassQuestions(targets, results, .85)], ["q2","q3","q4","q5","q6","q7"]);
 });
