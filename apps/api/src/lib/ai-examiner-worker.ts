@@ -21,7 +21,7 @@ import { parseAIExaminerExamProfile } from "./ai-examiner-exam-profile.js";
 import { ensureAIExaminerCheckedCopyDraft } from "./ai-examiner-checked-copy-draft.js";
 import { reserveSchoolOSAIExaminerCredit, commitSchoolOSAIExaminerCredit } from "./schoolos-ai-credit-reservations.js";
 import { isSchoolOSAIExaminerMeteringEnabled, schoolOSAIExaminerSettlementDecision } from "./schoolos-ai-examiner-metering-policy.js";
-import { decideAIExaminerSecondPass } from "./ai-examiner-second-pass.js";
+import { decideAIExaminerSecondPass, unresolvedSecondPassQuestions } from "./ai-examiner-second-pass.js";
 import { collectTrustedAIExaminerOmrAnswers } from "./ai-examiner-scan-ingestion.js";
 import {
   AIExaminerCodeRunnerError,
@@ -262,7 +262,7 @@ export async function runAIExaminerEvaluation(evaluationId: string) {
       })),
     });
     const targetSet = new Set(secondPass.questionKeys.map(key => key.toLocaleLowerCase("en")));
-    const unresolvedVerificationKeys = new Set(targetSet);
+    let unresolvedVerificationKeys = unresolvedSecondPassQuestions(secondPass.questionKeys, [], AI_EXAMINER_REVIEW_THRESHOLD);
     let secondPassExecution: Record<string, unknown> = {
       required: secondPass.required,
       status: secondPass.required ? "NOT_CONFIGURED" : "NOT_REQUIRED",
@@ -319,12 +319,7 @@ export async function runAIExaminerEvaluation(evaluationId: string) {
               verifierReviewRequired: verifier?.reviewRequired ?? true,
             };
           });
-        for (const comparison of comparisons) {
-          if (!comparison.materiallyDiscrepant && !comparison.verifierReviewRequired && comparison.verifierFlags.length === 0 &&
-              comparison.verifierConfidence != null && comparison.verifierConfidence >= AI_EXAMINER_REVIEW_THRESHOLD) {
-            unresolvedVerificationKeys.delete(comparison.questionKey.toLocaleLowerCase("en"));
-          }
-        }
+        unresolvedVerificationKeys = unresolvedSecondPassQuestions(secondPass.questionKeys, comparisons, AI_EXAMINER_REVIEW_THRESHOLD);
         secondPassExecution = {
           required: true,
           status: "COMPLETED",
