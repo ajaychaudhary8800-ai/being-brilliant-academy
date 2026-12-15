@@ -2,7 +2,7 @@
   "schemaVersion": 1,
   "product": "Adhyay SchoolOS",
   "version": "5.0",
-  "releaseCandidateSha": "5ec8609c987f49df27ac20679df50acb95e99f93",
+  "releaseCandidateSha": "c8c85c9a79f8de7629bf0b786c89c5b764c3f163",
   "declaredStatus": "HOLD",
   "gates": [
     {
@@ -10,63 +10,63 @@
       "name": "Consolidated V5 branch dependency review and release-candidate commit",
       "status": "PENDING",
       "evidence": [],
-      "nextAction": "Review exact deployed source/build evidence; #364 merged, exact CI passed and staging labels match. Independent or owner-accountable source provenance acceptance still needed."
+      "nextAction": "Exact staging branch and deployed OCI revision match; #258 comment 7735133630 records image IDs and fingerprint. Obtain owner-accountable source-to-image provenance acceptance."
     },
     {
       "id": "release_candidate_ci",
       "name": "Full build, PostgreSQL regression, container provenance and release-candidate CI",
       "status": "PENDING",
       "evidence": [],
-      "nextAction": "CI 48860835538 verify and containers PASS; four specialized workflows skipped. Review exact candidate CI and applicability of missing runs; retain attributable source/image evidence."
+      "nextAction": "CI 49510093327: verify 42 and containers 19 successful steps; four specialized workflows and prior V5 startup comparison skipped. Review applicability and prior evidence before acceptance."
     },
     {
       "id": "staging_migration_restore",
       "name": "Staging upgrade, backup, migration and disaster recovery rehearsal",
       "status": "PENDING",
       "evidence": [],
-      "nextAction": "Migration exit 0, six healthy services; prior actual limited isolated checkpoint application boot and R2 independent reader byte parity #292. Reconcile full recovery scope, off-device payment key custody, signed acceptance."
+      "nextAction": "Reuse #292 historical restore, R2 byte parity and isolated boot; reconcile historical media, R2 retrieval-to-execution, Redis scope, off-device key custody and RPO/RTO; obtain signed acceptance."
     },
     {
       "id": "subscription_payment_qa",
       "name": "Verified signed-quote subscription and Razorpay TEST payment lifecycle",
       "status": "PENDING",
       "evidence": [],
-      "nextAction": "Institution TEST credentials verified; runtime encryption parity PASS. Obtain actual provider-to-ledger lifecycle evidence, including prior applicable V4 evidence with delta review. No live collection."
+      "nextAction": "Reuse #294 synthetic ledger/security and verified TEST credentials; obtain subscription lifecycle acceptance and enforce no live collections; actual provider lifecycle remains unverified."
     },
     {
       "id": "ai_video_provider_qa",
       "name": "Real staging AI Examiner and LiveKit usage, billing, failure and proof reconciliation",
       "status": "PENDING",
       "evidence": [],
-      "nextAction": "Primary AI runtime parity PASS; actual evaluation pending; retrieve prior LiveKit evidence and reconcile scope. Proposed defer secondary verifier, runner and paid metering; no gate waiver without approved policy."
+      "nextAction": "#258 comment 7734936567 approves deferral; synthetic AI evaluation and LiveKit playback observed. Verify restricted production profile and conventional workflows; record signed scope acceptance."
     },
     {
       "id": "security_privacy_tenant_qa",
       "name": "Multi-tenant security, authorization, privacy and load testing",
       "status": "PENDING",
       "evidence": [],
-      "nextAction": "13 Dec consolidated runtime security PASS, #293 historical DB/Redis credential invalidation PASS, targeted current image history screening zero matches. Obtain archive retention/audience disposition, source provenance, privacy/tenant/load evidence and signed owner-led assessment/applicability records."
+      "nextAction": "Reuse #281/#293 credential isolation and rotation evidence; resolve archive access/retention, privacy/load delta, provenance and signed owner-led risk/audit applicability."
     },
     {
       "id": "customer_uat",
       "name": "Signed realistic customer UAT and operational onboarding",
       "status": "PENDING",
       "evidence": [],
-      "nextAction": "BBA workspace identified, admin dashboard access and module visibility observed; actual role-specific institutional workflow outcomes and signed related-party waiver/acceptance pending."
+      "nextAction": "Reuse observed BBA institutional scenarios; reconcile role-specific outcomes and signed related-party waiver and UAT acceptance."
     },
     {
       "id": "operational_support",
       "name": "Production operations, monitoring, incident response and recovery",
       "status": "PENDING",
       "evidence": [],
-      "nextAction": "Reuse prior backup and monitoring evidence; document backup responder, failure/recovery alert receipt, incident #240 disposition and recovery scope."
+      "nextAction": "Reuse monitoring UP/DOWN and backup evidence; record owner response coverage, #240 disposition and accepted recovery scope."
     },
     {
       "id": "commercial_legal_finance",
       "name": "Approved service pricing, billable metrics, contract, privacy and tax policy",
       "status": "PENDING",
       "evidence": [],
-      "nextAction": "Owner-reported Madhuri approval in principle; preserve attributable dated A-E decisions and provider ledger evidence, confirm applicable legal/tax requirements."
+      "nextAction": "Obtain attributable dated finance/legal decisions, restricted-launch pricing and contract/privacy/tax acceptance; no live collections."
     },
     {
       "id": "production_owner_approval",
