@@ -400,7 +400,12 @@ export async function renderAIExaminerCheckedCopy(input: CheckedCopyInput): Prom
       const overlay=overlaySvg(input,page,index,pages,hintsByQuestion); exactHintCount+=overlay.exactOnPage;
       const overlayPath=path.join(directory,`overlay-${index+1}.svg`),outputPath=path.join(directory,`checked-${String(index+1).padStart(3,"0")}.jpg`);
       await writeFile(overlayPath,overlay.svg,"utf8");
-      await command("magick",[page.sourcePath,"-background","none",overlayPath,"-compose","over","-composite","-colorspace","sRGB","-type","TrueColor","-strip","-quality","92",outputPath]);
+      const overlayRasterPath=path.join(directory,`overlay-${index+1}.png`);
+      // Rasterize SVG separately with an explicit transparent background and RGBA output.
+      await command("magick",["-background","none",overlayPath,"-alpha","on","PNG32:"+overlayRasterPath]);
+      // Force source into RGB before compositing; JPEG must contain three components
+      // because the PDF image dictionary declares DeviceRGB.
+      await command("magick",[page.sourcePath,"-colorspace","sRGB","-type","TrueColor",overlayRasterPath,"-compose","over","-composite","-alpha","remove","-alpha","off","-colorspace","sRGB","-type","TrueColor","-strip","-quality","92",outputPath]);
       rendered.push({bytes:await readFile(outputPath),width:page.width,height:page.height});
     }
     const approved=input.annotations?.filter(annotation=>annotation.approvalState==="APPROVED")??[];
