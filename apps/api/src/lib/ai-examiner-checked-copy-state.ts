@@ -27,6 +27,12 @@ export const checkedCopyAnnotationTypeSchema = z.enum([
 ]);
 
 export const CHECKED_COPY_AUTO_APPROVE_PLACEMENT_CONFIDENCE = 0.8;
+// Provider hints are not measured source-page geometry. Grading confidence and
+// textual agreement cannot establish physical placement accuracy.
+export const CHECKED_COPY_UNVERIFIED_PLACEMENT_CONFIDENCE = 0.68;
+export function requiresHumanCheckedCopyPlacement(type: AIExaminerAnnotationType) {
+  return type !== "TOTAL_SCORE";
+}
 
 function placementState(anchor: z.infer<typeof checkedCopyAnchorSchema> | null) {
   const confidence = anchor?.placementConfidence ?? 0;
@@ -162,6 +168,7 @@ function hintType(kind: Hint["kind"]): AIExaminerAnnotationType {
 type OccupiedAnchor = { pageNumber: number; x: number; y: number; width: number; height: number };
 
 function placementSize(type: AIExaminerAnnotationType): [number, number] {
+  if (type === "TICK" || type === "CROSS") return [0.024, 0.024];
   if (type === "RUBRIC_NOTE") return [0.09, 0.035];
   if (type === "ERROR_LABEL") return [0.18, 0.04];
   if (type === "QUESTION_SCORE") return [0.13, 0.04];
@@ -187,15 +194,19 @@ function placeNearHint(
   ordinal = 0,
 ) {
   const [width, height] = placementSize(type);
+  const besideOnly = type === "TICK" || type === "CROSS";
   const candidates = [
     { x: hint.x + hint.width + 0.012, y: hint.y },
     { x: hint.x - width - 0.012, y: hint.y },
+    ...(!besideOnly ? [
     { x: hint.x, y: hint.y + hint.height + 0.008 },
     { x: hint.x, y: hint.y - height - 0.008 },
     { x: 0.82 - width, y: hint.y + ordinal * (height + 0.012) },
     { x: 0.05, y: hint.y + ordinal * (height + 0.012) },
+    ] : []),
   ];
   for (const candidate of candidates) {
+    if (besideOnly && (candidate.x < 0 || candidate.x + width > 1 || candidate.y < 0 || candidate.y + height > 1)) continue;
     const row = {
       pageNumber: hint.pageNumber,
       x: clamp(candidate.x, 0, 1 - width),
@@ -208,7 +219,7 @@ function placeNearHint(
       return checkedCopyAnchorSchema.parse({
         ...row,
         rotation: ordinal % 2 ? 1.2 : -1.2,
-        placementConfidence,
+        placementConfidence: Math.min(placementConfidence, CHECKED_COPY_UNVERIFIED_PLACEMENT_CONFIDENCE),
         evidenceText,
       });
     }
@@ -333,14 +344,18 @@ export function buildAIExaminerCheckedCopyDraft(input: {
   for (const question of input.questions) {
     const key = question.questionKey.toLocaleLowerCase("en");
     const hints = (hintsByQuestion.get(key) ?? []).filter(hint => !input.sourcePageCount || hint.pageNumber <= input.sourcePageCount);
+    occupied.push(...hints.map(hint => ({ pageNumber: hint.pageNumber, x: hint.x, y: hint.y, width: hint.width, height: hint.height })));
     for (const hint of hints) {
       // NOTE hints are semantic locators for rubric/error comments. Rendering them directly
       // duplicates the teacher comment and makes a fresh AI-checked copy unnecessarily noisy.
       if (hint.kind === "NOTE") continue;
-      const directAnchor = checkedCopyAnchorSchema.parse({
-        pageNumber: hint.pageNumber, x: hint.x, y: hint.y, width: hint.width, height: hint.height,
-        rotation: 0, placementConfidence: question.confidence ?? null, evidenceText: hint.text ?? null,
-      });
+      const positionConfidence = Math.min(question.confidence ?? 0, CHECKED_COPY_UNVERIFIED_PLACEMENT_CONFIDENCE);
+      const directAnchor = hint.kind === "TICK" || hint.kind === "CROSS"
+        ? placeNearHint(hint, hintType(hint.kind), occupied, positionConfidence, hint.text ?? null)
+        : checkedCopyAnchorSchema.parse({
+          pageNumber: hint.pageNumber, x: hint.x, y: hint.y, width: hint.width, height: hint.height,
+          rotation: 0, placementConfidence: positionConfidence, evidenceText: hint.text ?? null,
+        });
       annotations.push({
         questionKey: question.questionKey,
         rubricCriterion: null,
@@ -357,7 +372,6 @@ export function buildAIExaminerCheckedCopyDraft(input: {
       });
     }
 
-    occupied.push(...hints.map(hint => ({ pageNumber: hint.pageNumber, x: hint.x, y: hint.y, width: hint.width, height: hint.height })));
     let rubricOrdinal = 0;
     for (const criterion of rubricRows(question.rubricBreakdown)) {
       const matchedHint = evidenceHint(hints, criterion.evidenceText);
