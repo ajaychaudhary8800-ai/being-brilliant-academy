@@ -3,6 +3,7 @@ import {
   AIExaminerAnnotationAuthorType,
   AIExaminerCheckedCopyRevisionStatus,
   AIExaminerEvaluationStatus,
+  ExaminationStatus,
   Prisma,
   Role,
 } from "@prisma/client";
@@ -64,7 +65,7 @@ const revisionInclude = {
         select: {
           id:true, organizationId:true, examinationId:true, studentId:true, fileName:true, mimeType:true, fileSize:true, fileData:true,
           finalizedAt:true, marksObtained:true, student:{select:{user:{select:{name:true}}}},
-          examination:{select:{id:true,name:true,maximumMarks:true,branchId:true,academicSessionId:true,courseId:true,batchId:true,subjectId:true,teacherId:true,examDate:true,teacher:{select:{userId:true}}}},
+          examination:{select:{id:true,name:true,status:true,maximumMarks:true,branchId:true,academicSessionId:true,courseId:true,batchId:true,subjectId:true,teacherId:true,examDate:true,teacher:{select:{userId:true}}}},
         },
       },
     },
@@ -129,6 +130,25 @@ router.post("/evaluations/:evaluationId/checked-copy/draft", async (req:AuthRequ
       gradingMode:ensured.mode,
     },
   });
+});
+
+// Regeneration is intentionally limited to unpublished results. The existing
+// approved PDF remains downloadable until a replacement is approved and rendered.
+router.post("/checked-copy/revisions/:revisionId/regenerate", async (req:AuthRequest,res)=>{
+  const previous=await revisionForManager(req,cuid.parse(req.params.revisionId));
+  if(previous.status!==AIExaminerCheckedCopyRevisionStatus.RENDERED ||
+    previous.evaluation.status!==AIExaminerEvaluationStatus.APPROVED ||
+    previous.checkedCopy.answerSheet.examination.status===ExaminationStatus.RESULTS_PUBLISHED ||
+    previous.checkedCopy.answerSheet.examination.status!==ExaminationStatus.COMPLETED){
+    throw new AppError(409,"AI_CHECKED_COPY_REGENERATION_NOT_ALLOWED","Only a rendered checked copy with finalized grading and unpublished results can be regenerated");
+  }
+  const ensured=await ensureAIExaminerCheckedCopyDraft({
+    evaluationId:previous.evaluationId,
+    organizationId:req.auth!.organizationId,
+    createdById:req.auth!.userId,
+    regenerateFromRevisionId:previous.id,
+  });
+  res.status(ensured.existing?200:201).json({data:ensured.revision,meta:{existing:ensured.existing,gradingMode:ensured.mode}});
 });
 
 router.get("/evaluations/:evaluationId/checked-copy/review", async (req:AuthRequest,res)=>{
