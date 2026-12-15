@@ -331,7 +331,7 @@ function overlaySvg(input: CheckedCopyInput, page: PageRaster, pageIndex: number
   if (input.annotations) {
     const rows = input.annotations.filter(annotation => annotation.approvalState === "APPROVED" && annotation.anchor?.pageNumber === pageIndex + 1);
     exactOnPage = rows.length;
-    elements.push(...rows.map(annotation => persistedAnnotationSvg(annotation, page)));
+    elements.push(...rows.filter(annotation => annotation.type !== "TICK" && annotation.type !== "CROSS").map(annotation => persistedAnnotationSvg(annotation, page)));
   } else {
     input.questions.forEach((question, questionIndex) => {
       const hints = (hintsByQuestion.get(question.questionKey.toLocaleLowerCase("en")) ?? []).filter(hint => hint.pageNumber === pageIndex + 1);
@@ -403,6 +403,21 @@ export async function renderAIExaminerCheckedCopy(input: CheckedCopyInput): Prom
       const overlayRasterPath=path.join(directory,`overlay-${index+1}.png`);
       // Rasterize SVG separately with an explicit transparent background and RGBA output.
       await command("magick",["-background","none",overlayPath,"-alpha","on","PNG32:"+overlayRasterPath]);
+      // Explicitly draw approved pen marks on the raster overlay rather than relying
+      // on SVG path delegate support for these critical grading symbols.
+      const marks=(input.annotations ?? []).filter(a=>a.approvalState==="APPROVED" && a.anchor?.pageNumber===index+1 && (a.type==="TICK" || a.type==="CROSS"));
+      for (const mark of marks) {
+        const a=mark.anchor!;
+        const w=a.width*page.width,h=a.height*page.height,cx=(a.x+a.width/2)*page.width,cy=(a.y+a.height/2)*page.height;
+        const size=Math.min(w,h,page.width*.035),pen=Math.min(Math.max(3,Math.round(page.width/430))+1,size*.12),span=size-2*pen;
+        const angle=(a.rotation??0)*Math.PI/180;
+        const point=(x:number,y:number)=>[cx+x*Math.cos(angle)-y*Math.sin(angle),cy+x*Math.sin(angle)+y*Math.cos(angle)].join(",");
+        const l=-span/2,t=-span/2,r=span/2,b=span/2;
+        const draw=mark.type==="CROSS"
+          ? `line ${point(l,t)} ${point(r,b)} line ${point(r,t)} ${point(l,b)}`
+          : `polyline ${point(l,t+span*.58)} ${point(l+span*.32,b)} ${point(r,t)}`;
+        await command("magick",[overlayRasterPath,"-fill","none","-stroke",RED,"-strokewidth",String(pen),"-draw",draw,"PNG32:"+overlayRasterPath]);
+      }
       // Force source into RGB before compositing; JPEG must contain three components
       // because the PDF image dictionary declares DeviceRGB.
       await command("magick",[page.sourcePath,"-colorspace","sRGB","-type","TrueColor",overlayRasterPath,"-compose","over","-composite","-alpha","remove","-alpha","off","-colorspace","sRGB","-type","TrueColor","-strip","-quality","92",outputPath]);
