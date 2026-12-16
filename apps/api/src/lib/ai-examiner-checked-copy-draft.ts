@@ -1,3 +1,4 @@
+import { measurePdfLines } from "./ai-examiner-measured-pdf.js";
 import {
   AIExaminerCheckedCopyRevisionStatus,
   AIExaminerEvaluationStatus,
@@ -7,6 +8,7 @@ import { AppError } from "./http.js";
 import { systemPrisma } from "./prisma.js";
 import {
   buildAIExaminerCheckedCopyDraft,
+  measuredCheckedCopyPlacements,
   sha256Buffer,
 } from "./ai-examiner-checked-copy-state.js";
 import { inspectAIExaminerCheckedCopySource } from "./ai-examiner-checked-copy.js";
@@ -138,6 +140,19 @@ export async function ensureAIExaminerCheckedCopyDraft(input: {
     maximumMarks: evaluation.answerSheet.examination.maximumMarks,
     sourcePageCount: inspected.pageCount,
   });
+
+  const lines = await measurePdfLines(source);
+  if (lines.length) {
+    const placements = measuredCheckedCopyPlacements({
+      lines, sourcePageCount: inspected.pageCount,
+      annotations: draft.map((row, index) => ({ ...row, id: String(index) })),
+    });
+    for (const placement of placements) {
+      const row = draft[Number(placement.id)]!;
+      row.anchor = placement.anchor;
+      row.approvalState = "POSITION_REVIEW_REQUIRED";
+    }
+  }
 
   const revisionNumber = (latestRevision?.revision ?? 0) + 1;
   try {

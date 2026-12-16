@@ -1,3 +1,4 @@
+import { measurePdfLines } from "../lib/ai-examiner-measured-pdf.js";
 import {
   AIExaminerAnnotationApprovalState,
   AIExaminerAnnotationAuthorType,
@@ -11,6 +12,7 @@ import { Router } from "express";
 import { z } from "zod";
 import {
   autoPlaceCheckedCopyAnnotations,
+  measuredCheckedCopyPlacements,
   requiresHumanCheckedCopyPlacement,
   CHECKED_COPY_AUTO_APPROVE_PLACEMENT_CONFIDENCE,
   checkedCopyAnchorSchema,
@@ -196,24 +198,19 @@ router.get("/evaluations/:evaluationId/checked-copy/review", async (req:AuthRequ
 router.post("/checked-copy/revisions/:revisionId/auto-place", async (req:AuthRequest,res)=>{
   const revision=await revisionForManager(req,cuid.parse(req.params.revisionId));
   if(revision.status!==AIExaminerCheckedCopyRevisionStatus.DRAFT) throw new AppError(409,"AI_CHECKED_COPY_IMMUTABLE","Only a draft checked-copy revision can be auto-placed");
-  const placements=autoPlaceCheckedCopyAnnotations({
-    diagnostics:revision.evaluation.diagnostics,
-    sourcePageCount:revision.sourcePageCount,
-    annotations:revision.annotations.map(row=>({
-      id:row.id,
-      questionKey:row.questionKey,
-      type:row.type,
-      sourceEvidence:row.sourceEvidence,
-      approvalState:row.approvalState,
-      anchor:row.anchor?{
-        pageNumber:row.anchor.pageNumber,
-        x:Number(row.anchor.x),
-        y:Number(row.anchor.y),
-        width:Number(row.anchor.width),
-        height:Number(row.anchor.height),
-      }:null,
-    })),
-  });
+  const sheet=revision.checkedCopy.answerSheet;
+  const bytes=Buffer.from(sheet.fileData);
+  if(sha256Buffer(bytes)!==revision.sourceAnswerSheetSha256) throw new AppError(409,"AI_CHECKED_COPY_SOURCE_CHANGED","Source answer sheet changed");
+  const lines=await measurePdfLines({mimeType:sheet.mimeType,bytes});
+  const annotations=revision.annotations.map(row=>({
+      id:row.id,questionKey:row.questionKey,type:row.type,sourceEvidence:row.sourceEvidence,
+      approvalState:row.approvalState,authorType:row.authorType,
+      anchor:row.anchor?{pageNumber:row.anchor.pageNumber,x:Number(row.anchor.x),y:Number(row.anchor.y),width:Number(row.anchor.width),height:Number(row.anchor.height)}:null,
+  }));
+  const placements=lines.length
+    ? measuredCheckedCopyPlacements({lines,sourcePageCount:revision.sourcePageCount,annotations})
+    : autoPlaceCheckedCopyAnnotations({diagnostics:revision.evaluation.diagnostics,sourcePageCount:revision.sourcePageCount,annotations})
+      .filter(placement=>annotations.some(row=>row.id===placement.id&&row.authorType==="AI"&&(row.approvalState==="AI_DRAFT"||row.approvalState==="POSITION_REVIEW_REQUIRED")));
   const lowConfidenceExisting=revision.annotations.filter(row =>
     row.authorType===AIExaminerAnnotationAuthorType.AI &&
     row.approvalState===AIExaminerAnnotationApprovalState.AI_DRAFT &&
@@ -231,6 +228,13 @@ router.post("/checked-copy/revisions/:revisionId/auto-place", async (req:AuthReq
       reviewRequired+=1;
     }
     for(const placement of placements){
+      const guarded=await tx.aIExaminerAnnotation.updateMany({
+        where:{id:placement.id,organizationId:req.auth!.organizationId,revisionId:revision.id,
+          authorType:AIExaminerAnnotationAuthorType.AI,
+          approvalState:{in:[AIExaminerAnnotationApprovalState.AI_DRAFT,AIExaminerAnnotationApprovalState.POSITION_REVIEW_REQUIRED]}},
+        data:{approvalState:AIExaminerAnnotationApprovalState.POSITION_REVIEW_REQUIRED},
+      });
+      if(guarded.count!==1)throw new AppError(409,"AI_CHECKED_COPY_PLACEMENT_STALE","Annotation changed during placement; reload and retry");
       await tx.aIExaminerAnnotationAnchor.upsert({
         where:{annotationId:placement.id},
         update:{
@@ -244,7 +248,7 @@ router.post("/checked-copy/revisions/:revisionId/auto-place", async (req:AuthReq
         },
       });
       const confidence=Number(placement.anchor.placementConfidence??0);
-      const state=confidence>=CHECKED_COPY_AUTO_APPROVE_PLACEMENT_CONFIDENCE
+      const state=!requiresHumanCheckedCopyPlacement(annotations.find(row=>row.id===placement.id)!.type)&&confidence>=CHECKED_COPY_AUTO_APPROVE_PLACEMENT_CONFIDENCE
         ? AIExaminerAnnotationApprovalState.AI_DRAFT
         : AIExaminerAnnotationApprovalState.POSITION_REVIEW_REQUIRED;
       if(state===AIExaminerAnnotationApprovalState.POSITION_REVIEW_REQUIRED) reviewRequired+=1;
@@ -260,7 +264,7 @@ router.post("/checked-copy/revisions/:revisionId/auto-place", async (req:AuthReq
     await tx.auditLog.create({data:{
       organizationId:req.auth!.organizationId,actorId:req.auth!.userId,action:"AI_CHECKED_COPY_AUTO_PLACED",
       entity:"AIExaminerCheckedCopyRevision",entityId:revision.id,
-      metadata:{count:placements.length,reviewRequired,confidenceThreshold:CHECKED_COPY_AUTO_APPROVE_PLACEMENT_CONFIDENCE,source:"ERP4_AUTO_RED_PEN"},
+      metadata:{count:placements.length,reviewRequired,confidenceThreshold:CHECKED_COPY_AUTO_APPROVE_PLACEMENT_CONFIDENCE,source:lines.length?"MEASURED_PDF_RED_PEN":"ERP4_AUTO_RED_PEN"},
     }});
   });
   const refreshed=await revisionForManager(req,revision.id);

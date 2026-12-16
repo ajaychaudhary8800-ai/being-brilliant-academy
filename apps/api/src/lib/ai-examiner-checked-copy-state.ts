@@ -1,3 +1,4 @@
+import { uniqueMeasuredLine, type MeasuredLine } from "./ai-examiner-measured-pdf.js";
 import { createHash } from "node:crypto";
 import { z } from "zod";
 import type {
@@ -258,6 +259,55 @@ function placeTotalScore(sourcePageCount: number, occupied: OccupiedAnchor[]) {
     }
   }
   return null;
+}
+
+// Measured source geometry is distinct from provider-estimated coordinates.
+// Only uniquely matched evidence may move a previously positioned AI mark.
+// Keep teacher review mandatory; measured position does not prove grading accuracy.
+export function measuredCheckedCopyPlacements(input: {
+  lines: MeasuredLine[];
+  sourcePageCount: number;
+  annotations: Array<{
+    id: string;
+    type: AIExaminerAnnotationType;
+    questionKey: string | null;
+    sourceEvidence?: string | null;
+    authorType?: AIExaminerAnnotationAuthorType;
+    approvalState: AIExaminerAnnotationApprovalState;
+    anchor?: OccupiedAnchor | null;
+  }>;
+}) {
+  const lines=input.lines.filter(line=>line.pageNumber<=input.sourcePageCount);
+  const eligible=(row:typeof input.annotations[number])=>row.authorType==="AI" &&
+    (row.approvalState==="AI_DRAFT" || row.approvalState==="POSITION_REVIEW_REQUIRED") &&
+    ["TICK","CROSS","RUBRIC_NOTE","ERROR_LABEL","QUESTION_SCORE","TEXT_COMMENT"].includes(row.type);
+  const matches=new Map<string,MeasuredLine>();
+  for(const row of input.annotations){
+    if(!eligible(row)||!row.questionKey)continue;
+    const line=uniqueMeasuredLine(lines,row.sourceEvidence);
+    if(line)matches.set(row.id,line);
+  }
+  const occupied:OccupiedAnchor[]=[...lines,...input.annotations.filter(row=>row.approvalState!=="REJECTED"&&row.anchor).map(row=>row.anchor!)];
+  const placements:Array<{id:string;anchor:z.infer<typeof checkedCopyAnchorSchema>}>= [];
+  // Prioritize grading symbols before rubric labels.
+  const ordered=[...input.annotations].sort((a,b)=>Number(!["TICK","CROSS"].includes(a.type))-Number(!["TICK","CROSS"].includes(b.type)));
+  for(const row of ordered){
+    const line=matches.get(row.id);
+    if(!line)continue;
+    if(row.anchor){const old=occupied.indexOf(row.anchor);if(old>=0)occupied.splice(old,1);}
+    const [width,height]=placementSize(row.type);
+    const y=line.y+(line.height-height)/2;
+    const candidates=[line.x+line.width+.012,line.x-width-.012];
+    const candidate=candidates.map(x=>({pageNumber:line.pageNumber,x,y,width,height}))
+      .find(a=>a.x>=0&&a.y>=0&&a.x+a.width<=1&&a.y+a.height<=1&&!collides(a,occupied));
+    if(!candidate){
+      if(row.anchor)occupied.push(row.anchor);
+      continue;
+    }
+    occupied.push(candidate);
+    placements.push({id:row.id,anchor:checkedCopyAnchorSchema.parse({...candidate,rotation:0,placementConfidence:0.92,evidenceText:line.text})});
+  }
+  return placements;
 }
 
 export function autoPlaceCheckedCopyAnnotations(input: {
