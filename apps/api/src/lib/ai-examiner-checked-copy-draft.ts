@@ -144,7 +144,7 @@ export async function ensureAIExaminerCheckedCopyDraft(input: {
   const lines = await measurePdfLines(source);
   if (lines.length) {
     const placements = measuredCheckedCopyPlacements({
-      lines, sourcePageCount: inspected.pageCount,
+      lines, diagnostics: evaluation.diagnostics, sourcePageCount: inspected.pageCount,
       annotations: draft.map((row, index) => ({ ...row, id: String(index) })),
     });
     for (const placement of placements) {
