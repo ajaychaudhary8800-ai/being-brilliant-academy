@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import test from "node:test";
-import {parseMeasuredPdfLines,uniqueMeasuredLine,type MeasuredLine} from "./ai-examiner-measured-pdf.js";
+import {parseMeasuredPdfLines,parseOcrTsv,uniqueMeasuredLine,type MeasuredLine} from "./ai-examiner-measured-pdf.js";
 import {measuredCheckedCopyPlacements} from "./ai-examiner-checked-copy-state.js";
 const lines:MeasuredLine[]=[
  {pageNumber:1,x:.12,y:.22,width:.24,height:.025,text:"2x = 10"},
@@ -39,4 +39,20 @@ test("a blocked left and right measured placement must not be forced into text",
  assert.deepEqual(measuredCheckedCopyPlacements({lines:[line],sourcePageCount:1,annotations:[
  {id:"cross",type:"CROSS",questionKey:"1",sourceEvidence:"x=6",authorType:"AI",approvalState:"POSITION_REVIEW_REQUIRED"}
  ]}),[]);
+});
+
+test("OCR uses minimum token confidence and rejects uncertain math",()=>{
+ const header="level\tpage_num\tblock_num\tpar_num\tline_num\tword_num\tleft\ttop\twidth\theight\tconf\ttext";
+ const page="1\t1\t0\t0\t0\t0\t0\t0\t1000\t2000\t-1\t";
+ const word=(n:number,x:number,conf:number,t:string)=>[5,1,1,1,1,n,x,200,30,40,conf,t].join("\t");
+ const low=parseOcrTsv([header,page,word(1,100,99,"x"),word(2,140,94,"="),word(3,180,99,"6")].join("\n"),2);
+ assert.equal(low.length,1);
+ assert.equal(low[0]!.ocrConfidence,.94);
+ assert.equal(uniqueMeasuredLine(low,"x=6"),null);
+ const high=parseOcrTsv([header,page,word(1,100,99,"x"),word(2,140,95,"="),word(3,180,99,"6")].join("\n"),2);
+ assert.equal(uniqueMeasuredLine(high,"x=6")?.pageNumber,2);
+ assert.equal(uniqueMeasuredLine([...high,...low],"x=6"),null);
+});
+test("OCR malformed page geometry fails closed",()=>{
+ assert.deepEqual(parseOcrTsv("header\n5\t1\t1\t1\t1\t1\t100\t200\t30\t40\t99\tx=6",1),[]);
 });
