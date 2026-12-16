@@ -56,3 +56,27 @@ test("OCR uses minimum token confidence and rejects uncertain math",()=>{
 test("OCR malformed page geometry fails closed",()=>{
  assert.deepEqual(parseOcrTsv("header\n5\t1\t1\t1\t1\t1\t100\t200\t30\t40\t99\tx=6",1),[]);
 });
+
+test("correction follows unique wrong step and rubric shares its matched answer row",()=>{
+ const lines:MeasuredLine[]=[{pageNumber:1,x:.1,y:.3,width:.15,height:.025,text:"x=6"},{pageNumber:1,x:.1,y:.2,width:.15,height:.025,text:"3x=15"}];
+ const common={questionKey:"Q1",authorType:"AI",approvalState:"POSITION_REVIEW_REQUIRED"} as const;
+ const placements=measuredCheckedCopyPlacements({lines,sourcePageCount:1,annotations:[
+ {...common,id:"cross",type:"CROSS",sourceEvidence:"x=6"},
+ {...common,id:"rubric",type:"RUBRIC_NOTE",sourceEvidence:"3x=15"},
+ {...common,id:"correction",type:"ERROR_LABEL"}
+ ]});
+ assert.equal(placements.length,3);
+ for(const [id,y] of [["cross",.3125],["rubric",.2125],["correction",.3125]] as const){
+  const a=placements.find(p=>p.id===id)!.anchor;
+  assert.ok(Math.abs(a.y+a.height/2-y)<1e-8);
+ }
+});
+test("ambiguous incorrect steps do not locate a correction comment",()=>{
+ const common={questionKey:"Q1",authorType:"AI",approvalState:"POSITION_REVIEW_REQUIRED"} as const;
+ const placements=measuredCheckedCopyPlacements({lines,sourcePageCount:2,annotations:[
+ {...common,id:"a",type:"CROSS",sourceEvidence:"x=6"},
+ {...common,id:"b",type:"CROSS",sourceEvidence:"x=5"},
+ {...common,id:"comment",type:"ERROR_LABEL"}
+ ]});
+ assert.ok(!placements.some(p=>p.id==="comment"));
+});
