@@ -19,8 +19,8 @@ FROM node:22-alpine AS runtime
 ARG SCHOOLOS_BUILD_REVISION=unattested
 LABEL org.opencontainers.image.revision=$SCHOOLOS_BUILD_REVISION
 ENV NODE_ENV=production PORT=4000
-RUN apk add --no-cache tini curl su-exec imagemagick poppler-utils font-dejavu font-urw-base35 rsvg-convert \
-    && command -v rsvg-convert >/dev/null \
+RUN apk add --no-cache tini curl su-exec imagemagick poppler-utils tesseract-ocr tesseract-ocr-data-eng font-dejavu font-urw-base35 rsvg-convert \
+    && command -v rsvg-convert >/dev/null && tesseract --list-langs | grep -qx eng \
     && addgroup -S app && adduser -S -G app app && mkdir -p /data/storage && chown app:app /data/storage
 WORKDIR /workspace
 COPY --from=build --chown=app:app /workspace/package.json /workspace/pnpm-lock.yaml /workspace/pnpm-workspace.yaml ./
