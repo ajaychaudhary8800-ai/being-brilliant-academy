@@ -208,7 +208,7 @@ router.post("/checked-copy/revisions/:revisionId/auto-place", async (req:AuthReq
       anchor:row.anchor?{pageNumber:row.anchor.pageNumber,x:Number(row.anchor.x),y:Number(row.anchor.y),width:Number(row.anchor.width),height:Number(row.anchor.height)}:null,
   }));
   const placements=lines.length
-    ? measuredCheckedCopyPlacements({lines,sourcePageCount:revision.sourcePageCount,annotations})
+    ? measuredCheckedCopyPlacements({lines,diagnostics:revision.evaluation.diagnostics,sourcePageCount:revision.sourcePageCount,annotations})
     : autoPlaceCheckedCopyAnnotations({diagnostics:revision.evaluation.diagnostics,sourcePageCount:revision.sourcePageCount,annotations})
       .filter(placement=>annotations.some(row=>row.id===placement.id&&row.authorType==="AI"&&(row.approvalState==="AI_DRAFT"||row.approvalState==="POSITION_REVIEW_REQUIRED")));
   const lowConfidenceExisting=revision.annotations.filter(row =>
