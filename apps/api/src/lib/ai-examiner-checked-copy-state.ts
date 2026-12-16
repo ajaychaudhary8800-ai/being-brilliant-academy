@@ -266,6 +266,7 @@ function placeTotalScore(sourcePageCount: number, occupied: OccupiedAnchor[]) {
 // Keep teacher review mandatory; measured position does not prove grading accuracy.
 export function measuredCheckedCopyPlacements(input: {
   lines: MeasuredLine[];
+  diagnostics?: unknown;
   sourcePageCount: number;
   annotations: Array<{
     id: string;
@@ -281,10 +282,24 @@ export function measuredCheckedCopyPlacements(input: {
   const eligible=(row:typeof input.annotations[number])=>row.authorType==="AI" &&
     (row.approvalState==="AI_DRAFT" || row.approvalState==="POSITION_REVIEW_REQUIRED") &&
     ["TICK","CROSS","RUBRIC_NOTE","ERROR_LABEL","QUESTION_SCORE","TEXT_COMMENT"].includes(row.type);
+  const hints=checkedCopyHintsFromDiagnostics(input.diagnostics);
   const matches=new Map<string,MeasuredLine>();
+  // Use exact source matches, not provider geometry, to locate the question end
+  // and correction step. A unique wrong step is required for correction comments.
   for(const row of input.annotations){
     if(!eligible(row)||!row.questionKey)continue;
-    const line=uniqueMeasuredLine(lines,row.sourceEvidence);
+    let line=uniqueMeasuredLine(lines,row.sourceEvidence);
+    const questionRows=input.annotations.filter(a=>a.questionKey===row.questionKey&&a.approvalState!=="REJECTED");
+    const questionHints=hints.get(row.questionKey.toLocaleLowerCase("en"))??[];
+    if(!line && row.type==="ERROR_LABEL"){
+      const wrong=[...new Set(questionRows.filter(a=>a.type==="CROSS").map(a=>uniqueMeasuredLine(lines,a.sourceEvidence)).filter((a):a is MeasuredLine=>!!a))];
+      if(wrong.length===1)line=wrong[0]!;
+    }
+    if(!line && row.type==="QUESTION_SCORE"){
+      const evidence=[...questionRows.filter(a=>a.type==="TICK"||a.type==="CROSS").map(a=>a.sourceEvidence),...questionHints.filter(h=>h.kind==="TICK"||h.kind==="CROSS").map(h=>h.text)];
+      const measured=evidence.map(e=>uniqueMeasuredLine(lines,e)).filter((a):a is MeasuredLine=>!!a);
+      if(measured.length)line=measured.sort((a,b)=>b.pageNumber-a.pageNumber||b.y-a.y)[0]!;
+    }
     if(line)matches.set(row.id,line);
   }
   const occupied:OccupiedAnchor[]=[...lines,...input.annotations.filter(row=>row.approvalState!=="REJECTED"&&row.anchor).map(row=>row.anchor!)];
@@ -297,7 +312,10 @@ export function measuredCheckedCopyPlacements(input: {
     if(row.anchor){const old=occupied.indexOf(row.anchor);if(old>=0)occupied.splice(old,1);}
     const [width,height]=placementSize(row.type);
     const y=line.y+(line.height-height)/2;
-    const candidates=[line.x+line.width+.012,line.x-width-.012];
+    const symbol=row.type==="TICK"||row.type==="CROSS";
+    const right=line.x+line.width+.012;
+    const left=line.x-width-.012;
+    const candidates=[right,left,...(!symbol?Array.from({length:12},(_,i)=>right+(i+1)*.032):[])];
     const candidate=candidates.map(x=>({pageNumber:line.pageNumber,x,y,width,height}))
       .find(a=>a.x>=0&&a.y>=0&&a.x+a.width<=1&&a.y+a.height<=1&&!collides(a,occupied));
     if(!candidate){
