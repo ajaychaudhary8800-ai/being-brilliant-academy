@@ -73,14 +73,14 @@ test("draft PDF displays positioned proposals and comments; approved PDF exclude
  const annotations:NonNullable<CheckedCopyInput["annotations"]>=[
   ...base.annotations!,
   {type:"TEXT_COMMENT",content:"Correct this step",approvalState:"AI_DRAFT",anchor:{pageNumber:1,x:.30,y:.40,width:.32,height:.08}},
-  {type:"RUBRIC_NOTE",content:"1/2",approvalState:"AI_DRAFT",anchor:{pageNumber:1,x:.30,y:.55,width:.10,height:.06}},
+  {type:"RUBRIC_NOTE",content:"1/2",approvalState:"AI_DRAFT",anchor:{pageNumber:1,x:.30,y:.55,width:.09,height:.024}},
   {type:"CROSS",approvalState:"REJECTED",anchor:{pageNumber:1,x:.75,y:.70,width:.05,height:.05}},
   {type:"TEXT_COMMENT",content:"Unplaced",approvalState:"POSITION_REVIEW_REQUIRED",anchor:null},
   {type:"TICK",approvalState:"AI_DRAFT",anchor:null},
  ];
  const original=JSON.stringify(annotations);
  const approvedBoxes=[[[.5,.2,.05,.05]],[[.7,.4,.05,.05]]];
- const draftBoxes=[[[.5,.2,.05,.05],[.30,.40,.32,.08],[.30,.55,.10,.06]],[[.7,.4,.05,.05],[.2,.5,.05,.05]]];
+ const draftBoxes=[[[.5,.2,.05,.05],[.30,.40,.32,.08],[.30,.55,.09,.024]],[[.7,.4,.05,.05],[.2,.5,.05,.05]]];
  try{
   for(const [label,boxes,expectedCount] of [["Draft Preview",draftBoxes,5],["Approved",approvedBoxes,2]] as const){
    const result=await renderAIExaminerCheckedCopy({...base,annotations,renderLabel:label});

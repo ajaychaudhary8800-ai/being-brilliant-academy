@@ -312,7 +312,11 @@ function persistedAnnotationSvg(annotation: CheckedCopyPersistedAnnotation, page
   // Scale text to the approved rectangle rather than painting beyond it.
   const lines = wrap(text, 42, 3);
   const longest = Math.max(1, ...lines.map(line => line.length));
-  const font = Math.min(page.width * .025, width / (longest * .8 + 2), height / (lines.length * 1.35 + .5));
+  // Compact rubric fractions consist of narrow numeric glyphs; reserve a
+  // conservative extra margin but avoid shrinking them like a prose comment.
+  const compactRubric=annotation.type==="RUBRIC_NOTE"&&lines.length===1&&/^(?:[✓✕] )?-?\d+(?:\.\d+)?\/\d+(?:\.\d+)?$/.test(lines[0]!);
+  const widthUnits=compactRubric?longest*.62+1.6:longest*.8+2;
+  const font = Math.min(page.width * .025, width / widthUnits, height / (lines.length * 1.35 + .5));
   return `${rotateOpen}${teacherPenTextSvg(lines, x + font*.3, y + font*.15, font, ["QUESTION_SCORE","PAGE_SCORE","TOTAL_SCORE"].includes(annotation.type))}${close}`;
 }
 
