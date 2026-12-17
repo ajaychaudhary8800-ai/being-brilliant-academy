@@ -86,6 +86,7 @@ test("draft PDF displays positioned proposals and comments; approved PDF exclude
    const result=await renderAIExaminerCheckedCopy({...base,annotations,renderLabel:label});
    assert.equal(result.pageCount,2);
    assert.equal(result.exactHintCount,expectedCount);
+   assert.equal(result.placement,label==="Draft Preview"?"MIXED":"EXACT");
    assert.equal(JSON.stringify(annotations),original,"render must not change approval states or anchors");
    const output=path.join(dir,label+".pdf"),prefix=path.join(dir,label);
    writeFileSync(output,result.pdf);
