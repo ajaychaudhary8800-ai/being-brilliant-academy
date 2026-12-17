@@ -22,7 +22,7 @@ function twoPageFixture() {
   return Buffer.from(pdf,"ascii");
 }
 
-function hasTools(){try{execFileSync("magick",["-version"],{stdio:"ignore"});execFileSync("pdftoppm",["-v"],{stdio:"ignore"});return true;}catch{return false;}}
+function hasTools(){try{execFileSync("magick",["-version"],{stdio:"ignore"});execFileSync("pdftoppm",["-v"],{stdio:"ignore"});execFileSync("rsvg-convert",["--version"],{stdio:"ignore"});return true;}catch{return false;}}
 const toolsAvailable=hasTools();
 if(process.env.REQUIRE_CHECKED_COPY_RENDER_TESTS === "1") assert.ok(toolsAvailable, "Mandatory PDF rendering dependencies unavailable");
 const base:CheckedCopyInput={
