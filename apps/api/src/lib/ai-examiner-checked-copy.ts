@@ -431,9 +431,12 @@ export async function renderAIExaminerCheckedCopy(input: CheckedCopyInput): Prom
       await command("magick",[page.sourcePath,"-colorspace","sRGB","-type","TrueColor",overlayRasterPath,"-compose","over","-composite","-alpha","remove","-alpha","off","-colorspace","sRGB","-type","TrueColor","-strip","-quality","92",outputPath]);
       rendered.push({bytes:await readFile(outputPath),width:page.width,height:page.height});
     }
-    const approved=input.annotations?.filter(annotation=>visibleAnnotation(input,annotation))??[];
+    // Unplaced active proposals are omitted visually, but still count toward
+    // draft placement completeness. Final metadata remains approved-only.
+    const placementRows=input.annotations?.filter(annotation=>input.renderLabel==="Draft Preview"
+      ? annotation.approvalState!=="REJECTED" : annotation.approvalState==="APPROVED")??[];
     const placement=input.annotations
-      ? (approved.length && approved.every(annotation=>annotation.anchor) ? "EXACT" : approved.some(annotation=>annotation.anchor) ? "MIXED" : "APPROXIMATE")
+      ? (placementRows.length && placementRows.every(annotation=>annotation.anchor) ? "EXACT" : placementRows.some(annotation=>annotation.anchor) ? "MIXED" : "APPROXIMATE")
       : exactHintCount===0 ? "APPROXIMATE" : "MIXED";
     return {pdf:pdfFromJpegs(rendered),placement,pageCount:pages.length,exactHintCount};
   } finally {
