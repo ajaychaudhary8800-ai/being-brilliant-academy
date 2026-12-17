@@ -481,3 +481,20 @@ test("measured correction stays unresolved when the wrong step is ambiguous", ()
   ]});
   assert.equal(placements.length,0);
 });
+
+test("measured single-line rubric marks remain adjacent on closely spaced answer steps", () => {
+  const lines=[
+    {pageNumber:1,x:.1,y:.30,width:.1,height:.014,text:"3x = 15"},
+    {pageNumber:1,x:.1,y:.334,width:.1,height:.014,text:"x = 15/3"},
+  ];
+  const placements=measuredCheckedCopyPlacements({lines,sourcePageCount:1,annotations:[
+    ...lines.map((line,index)=>({id:"tick"+index,questionKey:"Q1",type:"TICK" as const,authorType:"TEACHER" as const,approvalState:"APPROVED" as const,sourceEvidence:line.text,anchor:{pageNumber:1,x:.212,y:line.y-.005,width:.024,height:.024}})),
+    ...lines.map((line,index)=>({id:"rubric"+index,questionKey:"Q1",type:"RUBRIC_NOTE" as const,authorType:"AI" as const,approvalState:"POSITION_REVIEW_REQUIRED" as const,sourceEvidence:line.text,anchor:null})),
+  ]});
+  assert.equal(placements.length,2);
+  const [a,b]=placements.map(p=>p.anchor);
+  assert.ok(a&&b);
+  assert.ok(Math.abs(a.x-b.x)<.001);
+  assert.ok(a.x>=.244&&a.x<.28);
+  assert.ok(a.y+a.height+.008<=b.y);
+});
