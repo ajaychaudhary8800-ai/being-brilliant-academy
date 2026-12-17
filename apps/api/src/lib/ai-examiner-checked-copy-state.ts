@@ -315,9 +315,29 @@ export function measuredCheckedCopyPlacements(input: {
     const symbol=row.type==="TICK"||row.type==="CROSS";
     const right=line.x+line.width+.012;
     const left=line.x-width-.012;
-    const candidates=[right,...(!symbol?Array.from({length:24},(_,i)=>right+(i+1)*.012):[]),left];
+    const correction=row.type==="ERROR_LABEL"||row.type==="TEXT_COMMENT";
+    const candidates=[right,...(!symbol?Array.from({length:correction?10:24},(_,i)=>right+(i+1)*.012):[]),left];
     const nearby=candidates.map(x=>({pageNumber:line.pageNumber,x,y,width,height}));
-    if(row.type==="ERROR_LABEL"||row.type==="TEXT_COMMENT") nearby.push({pageNumber:line.pageNumber,x:line.x,y:line.y+line.height+.012,width,height});
+    if(correction){
+      // A centered cross/rubric box can extend below the measured text. Search
+      // nearby free space below the exact wrong step, but never across another
+      // source line or beyond a bounded local distance.
+      const lineBottom=line.y+line.height;
+      const nextLineY=lines.filter(other=>other.pageNumber===line.pageNumber&&other.y>=lineBottom)
+        .reduce((nearest,other)=>Math.min(nearest,other.y-.008),1);
+      for(const offset of [.012,.024,.036,.048,.060]){
+        const belowY=lineBottom+offset;
+        if(belowY+height>Math.min(nextLineY,lineBottom+.10))continue;
+        for(const x of [line.x,...Array.from({length:12},(_,i)=>line.x+(i+1)*.012)]){
+          nearby.push({pageNumber:line.pageNumber,x,y:belowY,width,height});
+        }
+      }
+      // If the area below is occupied, continue to the right on the same line
+      // rather than keeping a distant provider-estimated correction location.
+      for(let x=right+11*.012;x+width<=1;x+=.012){
+        nearby.push({pageNumber:line.pageNumber,x,y,width,height});
+      }
+    }
     const candidate=nearby
       .find(a=>a.x>=0&&a.y>=0&&a.x+a.width<=1&&a.y+a.height<=1&&!collides(a,occupied));
     if(!candidate){
