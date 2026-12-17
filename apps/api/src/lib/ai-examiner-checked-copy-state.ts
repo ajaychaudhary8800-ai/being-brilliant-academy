@@ -1,3 +1,4 @@
+import { uniqueMeasuredLine, type MeasuredLine } from "./ai-examiner-measured-pdf.js";
 import { createHash } from "node:crypto";
 import { z } from "zod";
 import type {
@@ -27,6 +28,12 @@ export const checkedCopyAnnotationTypeSchema = z.enum([
 ]);
 
 export const CHECKED_COPY_AUTO_APPROVE_PLACEMENT_CONFIDENCE = 0.8;
+// Provider hints are not measured source-page geometry. Grading confidence and
+// textual agreement cannot establish physical placement accuracy.
+export const CHECKED_COPY_UNVERIFIED_PLACEMENT_CONFIDENCE = 0.68;
+export function requiresHumanCheckedCopyPlacement(type: AIExaminerAnnotationType) {
+  return type !== "TOTAL_SCORE";
+}
 
 function placementState(anchor: z.infer<typeof checkedCopyAnchorSchema> | null) {
   const confidence = anchor?.placementConfidence ?? 0;
@@ -100,11 +107,16 @@ function normalizedEvidence(value: string | null | undefined) {
 function evidenceHint(hints: Hint[], evidenceText: string | null) {
   const evidence = normalizedEvidence(evidenceText);
   if (!evidence) return null;
-  return hints.find(hint => {
+  // Prefer a unique exact match over substring matches. Short fragments and
+  // repeated evidence cannot distinguish separate locations on a page.
+  const exact = hints.filter(hint => normalizedEvidence(hint.text) === evidence);
+  if (exact.length === 1) return exact[0]!;
+  if (exact.length > 1 || evidence.length < 8) return null;
+  const partial = hints.filter(hint => {
     const text = normalizedEvidence(hint.text);
-    if (!text) return false;
-    return text.includes(evidence) || evidence.includes(text);
-  }) ?? null;
+    return text.length >= 8 && (text.includes(evidence) || evidence.includes(text));
+  });
+  return partial.length === 1 ? partial[0]! : null;
 }
 
 function lastVisibleHint(hints: Hint[]) {
@@ -146,7 +158,7 @@ export function checkedCopyHintsFromDiagnostics(diagnostics: unknown) {
       if (!["TICK","CROSS","UNDERLINE","HIGHLIGHT","NOTE"].includes(kind)) continue;
       const pageNumber = Number(hint.pageNumber);
       const x = Number(hint.x), y = Number(hint.y), width = Number(hint.width), height = Number(hint.height);
-      if (![pageNumber,x,y,width,height].every(Number.isFinite) || pageNumber < 1) continue;
+      if (![pageNumber,x,y,width,height].every(Number.isFinite) || !Number.isInteger(pageNumber) || pageNumber < 1 || pageNumber > 1000) continue;
       if (x < 0 || y < 0 || width <= 0.002 || height <= 0.002 || x + width > 1.000001 || y + height > 1.000001) continue;
       hints.push({ kind: kind as Hint["kind"], pageNumber: Math.trunc(pageNumber), x, y, width, height, text: typeof hint.text === "string" ? concise(hint.text, 300) : null });
     }
@@ -162,6 +174,7 @@ function hintType(kind: Hint["kind"]): AIExaminerAnnotationType {
 type OccupiedAnchor = { pageNumber: number; x: number; y: number; width: number; height: number };
 
 function placementSize(type: AIExaminerAnnotationType): [number, number] {
+  if (type === "TICK" || type === "CROSS") return [0.024, 0.024];
   if (type === "RUBRIC_NOTE") return [0.09, 0.035];
   if (type === "ERROR_LABEL") return [0.18, 0.04];
   if (type === "QUESTION_SCORE") return [0.13, 0.04];
@@ -187,15 +200,24 @@ function placeNearHint(
   ordinal = 0,
 ) {
   const [width, height] = placementSize(type);
+  const besideOnly = type === "TICK" || type === "CROSS";
   const candidates = [
     { x: hint.x + hint.width + 0.012, y: hint.y },
     { x: hint.x - width - 0.012, y: hint.y },
+    ...(!besideOnly ? [
     { x: hint.x, y: hint.y + hint.height + 0.008 },
     { x: hint.x, y: hint.y - height - 0.008 },
     { x: 0.82 - width, y: hint.y + ordinal * (height + 0.012) },
     { x: 0.05, y: hint.y + ordinal * (height + 0.012) },
+    // Search nearby free slots on the same page, alternating above and below.
+    ...Array.from({ length: 4 }, (_, index) => index + 1).flatMap(step =>
+      [1, -1].flatMap(direction => [hint.x + hint.width + 0.012, hint.x - width - 0.012].map(x => ({
+        x, y: hint.y + direction * step * (height + 0.012),
+      })))), 
+    ] : []),
   ];
   for (const candidate of candidates) {
+    if (candidate.x < 0 || candidate.x + width > 1 || candidate.y < 0 || candidate.y + height > 1) continue;
     const row = {
       pageNumber: hint.pageNumber,
       x: clamp(candidate.x, 0, 1 - width),
@@ -207,8 +229,8 @@ function placeNearHint(
       occupied.push(row);
       return checkedCopyAnchorSchema.parse({
         ...row,
-        rotation: ordinal % 2 ? 1.2 : -1.2,
-        placementConfidence,
+        rotation: 0,
+        placementConfidence: Math.min(placementConfidence, CHECKED_COPY_UNVERIFIED_PLACEMENT_CONFIDENCE),
         evidenceText,
       });
     }
@@ -230,13 +252,105 @@ function placeTotalScore(sourcePageCount: number, occupied: OccupiedAnchor[]) {
       occupied.push(row);
       return checkedCopyAnchorSchema.parse({
         ...row,
-        rotation: -1.5,
+        rotation: 0,
         placementConfidence: 0.9,
         evidenceText: null,
       });
     }
   }
   return null;
+}
+
+// Measured source geometry is distinct from provider-estimated coordinates.
+// Only uniquely matched evidence may move a previously positioned AI mark.
+// Keep teacher review mandatory; measured position does not prove grading accuracy.
+export function measuredCheckedCopyPlacements(input: {
+  lines: MeasuredLine[];
+  diagnostics?: unknown;
+  sourcePageCount: number;
+  annotations: Array<{
+    id: string;
+    type: AIExaminerAnnotationType;
+    questionKey: string | null;
+    sourceEvidence?: string | null;
+    authorType?: AIExaminerAnnotationAuthorType;
+    approvalState: AIExaminerAnnotationApprovalState;
+    anchor?: OccupiedAnchor | null;
+  }>;
+}) {
+  const lines=input.lines.filter(line=>line.pageNumber<=input.sourcePageCount);
+  const eligible=(row:typeof input.annotations[number])=>row.authorType==="AI" &&
+    (row.approvalState==="AI_DRAFT" || row.approvalState==="POSITION_REVIEW_REQUIRED") &&
+    ["TICK","CROSS","RUBRIC_NOTE","ERROR_LABEL","QUESTION_SCORE","TEXT_COMMENT"].includes(row.type);
+  const hints=checkedCopyHintsFromDiagnostics(input.diagnostics);
+  const matches=new Map<string,MeasuredLine>();
+  // Use exact source matches, not provider geometry, to locate the question end
+  // and correction step. A unique wrong step is required for correction comments.
+  for(const row of input.annotations){
+    if(!eligible(row)||!row.questionKey)continue;
+    let line=uniqueMeasuredLine(lines,row.sourceEvidence);
+    const questionRows=input.annotations.filter(a=>a.questionKey===row.questionKey&&a.approvalState!=="REJECTED");
+    const questionHints=hints.get(row.questionKey.toLocaleLowerCase("en"))??[];
+    if(!line && (row.type==="ERROR_LABEL"||row.type==="TEXT_COMMENT")){
+      const wrong=[...new Set(questionRows.filter(a=>a.type==="CROSS").map(a=>uniqueMeasuredLine(lines,a.sourceEvidence)).filter((a):a is MeasuredLine=>!!a))];
+      if(wrong.length===1)line=wrong[0]!;
+    }
+    if(!line && row.type==="QUESTION_SCORE"){
+      const evidence=[...questionRows.filter(a=>a.type==="TICK"||a.type==="CROSS").map(a=>a.sourceEvidence),...questionHints.filter(h=>h.kind==="TICK"||h.kind==="CROSS").map(h=>h.text)];
+      const measured=evidence.map(e=>uniqueMeasuredLine(lines,e)).filter((a):a is MeasuredLine=>!!a);
+      if(measured.length)line=measured.sort((a,b)=>b.pageNumber-a.pageNumber||b.y-a.y)[0]!;
+    }
+    if(line)matches.set(row.id,line);
+  }
+  const occupied:OccupiedAnchor[]=[...lines,...input.annotations.filter(row=>row.approvalState!=="REJECTED"&&row.anchor).map(row=>row.anchor!)];
+  const placements:Array<{id:string;anchor:z.infer<typeof checkedCopyAnchorSchema>}>= [];
+  // Prioritize grading symbols before rubric labels.
+  const ordered=[...input.annotations].sort((a,b)=>Number(!["TICK","CROSS"].includes(a.type))-Number(!["TICK","CROSS"].includes(b.type)));
+  for(const row of ordered){
+    const line=matches.get(row.id);
+    if(!line)continue;
+    if(row.anchor){const old=occupied.indexOf(row.anchor);if(old>=0)occupied.splice(old,1);}
+    const [width,defaultHeight]=placementSize(row.type);
+    // Single-line rubric scores need no tall text box. Keep neighboring rows
+    // independent while retaining the same collision padding and review gate.
+    const height=row.type==="RUBRIC_NOTE"?0.024:defaultHeight;
+    const y=line.y+(line.height-height)/2;
+    const symbol=row.type==="TICK"||row.type==="CROSS";
+    const right=line.x+line.width+.012;
+    const left=line.x-width-.012;
+    const correction=row.type==="ERROR_LABEL"||row.type==="TEXT_COMMENT";
+    const candidates=[right,...(!symbol?Array.from({length:correction?10:24},(_,i)=>right+(i+1)*.012):[]),left];
+    const nearby=candidates.map(x=>({pageNumber:line.pageNumber,x,y,width,height}));
+    if(correction){
+      // A centered cross/rubric box can extend below the measured text. Search
+      // nearby free space below the exact wrong step, but never across another
+      // source line or beyond a bounded local distance.
+      const lineBottom=line.y+line.height;
+      const nextLineY=lines.filter(other=>other.pageNumber===line.pageNumber&&other.y>=lineBottom)
+        .reduce((nearest,other)=>Math.min(nearest,other.y-.008),1);
+      for(const offset of [.012,.024,.036,.048,.060]){
+        const belowY=lineBottom+offset;
+        if(belowY+height>Math.min(nextLineY,lineBottom+.10))continue;
+        for(const x of [line.x,...Array.from({length:12},(_,i)=>line.x+(i+1)*.012)]){
+          nearby.push({pageNumber:line.pageNumber,x,y:belowY,width,height});
+        }
+      }
+      // If the area below is occupied, continue to the right on the same line
+      // rather than keeping a distant provider-estimated correction location.
+      for(let x=right+11*.012;x+width<=1;x+=.012){
+        nearby.push({pageNumber:line.pageNumber,x,y,width,height});
+      }
+    }
+    const candidate=nearby
+      .find(a=>a.x>=0&&a.y>=0&&a.x+a.width<=1&&a.y+a.height<=1&&!collides(a,occupied));
+    if(!candidate){
+      if(row.anchor)occupied.push(row.anchor);
+      continue;
+    }
+    occupied.push(candidate);
+    placements.push({id:row.id,anchor:checkedCopyAnchorSchema.parse({...candidate,rotation:0,placementConfidence:0.92,evidenceText:line.text})});
+  }
+  return placements;
 }
 
 export function autoPlaceCheckedCopyAnnotations(input: {
@@ -259,9 +373,11 @@ export function autoPlaceCheckedCopyAnnotations(input: {
   // Older evaluation revisions may predate diagnostic annotation hints. In that case,
   // reuse trusted, already-positioned annotations for the same question as low-confidence
   // spatial seeds rather than forcing the teacher to place every remaining rubric mark.
+  occupied.push(...[...hintsByQuestion.values()].flat().filter(hint => hint.pageNumber <= input.sourcePageCount));
   const seededHintsByQuestion = new Map<string, Hint[]>();
   for (const row of input.annotations) {
-    if (row.approvalState === "REJECTED" || !row.questionKey || !row.anchor) continue;
+    if (row.approvalState !== "APPROVED" || !row.questionKey || !row.anchor) continue;
+    if (!checkedCopyAnchorSchema.safeParse(row.anchor).success || row.anchor.pageNumber > input.sourcePageCount) continue;
     const key = row.questionKey.toLocaleLowerCase("en");
     const existing = seededHintsByQuestion.get(key) ?? [];
     existing.push({
@@ -327,7 +443,9 @@ export function buildAIExaminerCheckedCopyDraft(input: {
 }) {
   const hintsByQuestion = checkedCopyHintsFromDiagnostics(input.diagnostics);
   const annotations: CheckedCopyDraftAnnotation[] = [];
-  const occupied: OccupiedAnchor[] = [];
+  const occupied: OccupiedAnchor[] = [...hintsByQuestion.values()].flat()
+    .filter(hint => !input.sourcePageCount || hint.pageNumber <= input.sourcePageCount)
+    .map(({ pageNumber, x, y, width, height }) => ({ pageNumber, x, y, width, height }));
   let order = 0;
 
   for (const question of input.questions) {
@@ -337,10 +455,13 @@ export function buildAIExaminerCheckedCopyDraft(input: {
       // NOTE hints are semantic locators for rubric/error comments. Rendering them directly
       // duplicates the teacher comment and makes a fresh AI-checked copy unnecessarily noisy.
       if (hint.kind === "NOTE") continue;
-      const directAnchor = checkedCopyAnchorSchema.parse({
-        pageNumber: hint.pageNumber, x: hint.x, y: hint.y, width: hint.width, height: hint.height,
-        rotation: 0, placementConfidence: question.confidence ?? null, evidenceText: hint.text ?? null,
-      });
+      const positionConfidence = CHECKED_COPY_UNVERIFIED_PLACEMENT_CONFIDENCE;
+      const directAnchor = hint.kind === "TICK" || hint.kind === "CROSS"
+        ? placeNearHint(hint, hintType(hint.kind), occupied, positionConfidence, hint.text ?? null)
+        : checkedCopyAnchorSchema.parse({
+          pageNumber: hint.pageNumber, x: hint.x, y: hint.y, width: hint.width, height: hint.height,
+          rotation: 0, placementConfidence: positionConfidence, evidenceText: hint.text ?? null,
+        });
       annotations.push({
         questionKey: question.questionKey,
         rubricCriterion: null,
@@ -357,7 +478,6 @@ export function buildAIExaminerCheckedCopyDraft(input: {
       });
     }
 
-    occupied.push(...hints.map(hint => ({ pageNumber: hint.pageNumber, x: hint.x, y: hint.y, width: hint.width, height: hint.height })));
     let rubricOrdinal = 0;
     for (const criterion of rubricRows(question.rubricBreakdown)) {
       const matchedHint = evidenceHint(hints, criterion.evidenceText);

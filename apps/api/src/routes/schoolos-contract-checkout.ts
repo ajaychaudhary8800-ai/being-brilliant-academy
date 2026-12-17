@@ -39,6 +39,7 @@ router.get("/organization/subscription/contracted-quotes", async (req: AuthReque
 router.post("/organization/subscription/contracted-checkout", async (req: AuthRequest, res) => {
   if (req.auth?.role !== Role.SUPER_ADMIN || req.auth.homeOrganizationId !== req.auth.organizationId || req.auth.organizationId === "org_default")
     throw new AppError(403, "TENANT_BILLING_ADMIN_REQUIRED", "Customer tenant administrator required");
+  if (env.SCHOOLOS_RESTRICTED_CORE_LAUNCH) throw new AppError(409, "SCHOOLOS_COLLECTIONS_DISABLED", "Online collections are disabled for the restricted launch");
   if (!env.RAZORPAY_KEY_ID || !env.RAZORPAY_KEY_SECRET)
     throw new AppError(503, "PAYMENT_UNAVAILABLE", "Razorpay checkout has not been configured");
   const { quoteId } = checkoutInput.parse(req.body);

@@ -113,11 +113,30 @@ if [ -n "${SCHOOLOS_V5_APP_ENV_FILE:-}" ]; then
     echo "V5 API app credential file missing/unreadable" >&2
     exit 1
   fi
+  # Reject any nonempty inherited provider settings; only the protected file is authoritative.
+  for provider_key in AI_EXAMINER_PROVIDER_URL \
+    AI_EXAMINER_API_KEY \
+    AI_EXAMINER_MODEL \
+    AI_EXAMINER_SECOND_PASS_PROVIDER_URL \
+    AI_EXAMINER_SECOND_PASS_API_KEY \
+    AI_EXAMINER_SECOND_PASS_MODEL \
+    AI_EXAMINER_CODE_RUNNER_URL \
+    AI_EXAMINER_CODE_RUNNER_TOKEN \
+    PAYMENT_CREDENTIAL_ENCRYPTION_KEY; do
+    if printenv "$provider_key" | grep -q .; then
+      echo "Unexpected shared V5 provider configuration" >&2
+      exit 1
+    fi
+    unset "$provider_key"
+  done
   seen_app=" "
   while IFS= read -r entry || [ -n "$entry" ]; do
     case "$entry" in
       ""|\#*) continue ;;
-      JWT_ACCESS_SECRET=*|JWT_REFRESH_SECRET=*|SMTP_PASSWORD=*|COMMERCIAL_DOCUMENT_ENCRYPTION_KEY=*)
+      JWT_ACCESS_SECRET=*|JWT_REFRESH_SECRET=*|SMTP_PASSWORD=*|COMMERCIAL_DOCUMENT_ENCRYPTION_KEY=*|\
+      AI_EXAMINER_PROVIDER_URL=*|AI_EXAMINER_API_KEY=*|AI_EXAMINER_MODEL=*|\
+      AI_EXAMINER_SECOND_PASS_PROVIDER_URL=*|AI_EXAMINER_SECOND_PASS_API_KEY=*|AI_EXAMINER_SECOND_PASS_MODEL=*|\
+      AI_EXAMINER_CODE_RUNNER_URL=*|AI_EXAMINER_CODE_RUNNER_TOKEN=*|PAYMENT_CREDENTIAL_ENCRYPTION_KEY=*)
         key=${entry%%=*}
         value=${entry#*=}
         case " $seen_app " in
@@ -143,7 +162,32 @@ if [ -n "${SCHOOLOS_V5_APP_ENV_FILE:-}" ]; then
       *) echo "V5 app credential file incomplete" >&2; exit 1 ;;
     esac
   done
-  unset app_file seen_app entry key value required
+  # Optional settings must be complete groups.
+  for group in 'AI_EXAMINER_PROVIDER_URL AI_EXAMINER_API_KEY AI_EXAMINER_MODEL' \
+    'AI_EXAMINER_SECOND_PASS_PROVIDER_URL AI_EXAMINER_SECOND_PASS_API_KEY AI_EXAMINER_SECOND_PASS_MODEL' \
+    'AI_EXAMINER_CODE_RUNNER_URL AI_EXAMINER_CODE_RUNNER_TOKEN'; do
+    present=0
+    expected=0
+    for provider_key in $group; do
+      expected=$((expected + 1))
+      case " $seen_app " in
+        *" $provider_key "*) present=$((present + 1)) ;;
+      esac
+    done
+    if [ "$present" -ne 0 ] && [ "$present" -ne "$expected" ]; then
+      echo "Incomplete V5 provider configuration" >&2
+      exit 1
+    fi
+  done
+  if [ -n "${AI_EXAMINER_SECOND_PASS_PROVIDER_URL:-}${AI_EXAMINER_CODE_RUNNER_URL:-}" ] && [ -z "${AI_EXAMINER_PROVIDER_URL:-}" ]; then
+    echo "V5 optional AI provider requires primary provider" >&2
+    exit 1
+  fi
+  if [ -n "${PAYMENT_CREDENTIAL_ENCRYPTION_KEY:-}" ] && [ "${#PAYMENT_CREDENTIAL_ENCRYPTION_KEY}" -lt 32 ]; then
+    echo "Invalid V5 institution payment encryption key length" >&2
+    exit 1
+  fi
+  unset app_file seen_app entry key value required provider_key group present expected
 fi
 
 exec su-exec app "$@"

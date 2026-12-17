@@ -116,6 +116,22 @@ jobs:
         run: |
           echo 'CREATE DATABASE bba_integration;' | pnpm --filter @bba/api exec prisma db execute --schema prisma/schema.prisma --stdin
           DATABASE_URL='postgresql://postgres:postgres@localhost:5432/bba_integration?schema=public' pnpm --filter @bba/api exec prisma migrate deploy --schema prisma/schema.prisma
+      - name: Mandatory checked-copy PDF raster geometry acceptance
+        run: |
+          set -euo pipefail
+          sudo apt-get update -qq
+          sudo apt-get install -y imagemagick poppler-utils librsvg2-bin fonts-dejavu fonts-urw-base35
+          if ! command -v magick >/dev/null; then
+            mkdir -p "$RUNNER_TEMP/checked-copy-bin"
+            printf '%s\n' '#!/bin/sh' 'if [ "$1" = identify ]; then shift; exec identify "$@"; fi' 'exec convert "$@"' > "$RUNNER_TEMP/checked-copy-bin/magick"
+            chmod +x "$RUNNER_TEMP/checked-copy-bin/magick"
+            export PATH="$RUNNER_TEMP/checked-copy-bin:$PATH"
+            echo "$RUNNER_TEMP/checked-copy-bin" >> "$GITHUB_PATH"
+          fi
+          magick -version
+          rsvg-convert --version
+          pdftoppm -v
+          REQUIRE_CHECKED_COPY_RENDER_TESTS=1 pnpm --filter @bba/api exec tsx --test src/lib/ai-examiner-checked-copy-render.test.ts
       - name: API regression and PostgreSQL integration tests
         env:
           DATABASE_URL: postgresql://postgres:postgres@localhost:5432/bba_integration?schema=public

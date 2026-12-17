@@ -68,3 +68,13 @@ test("zero-usage release proof is opt-in, host-only, closed and complete",()=>{
   hosted[0]!,row("never-closed","participant_left","teacher","host-session",30)
  ],"teacher",MeetingStatus.ENDED,true));
 });
+
+test("simultaneous departures and room completion settle deterministically",()=>{
+ const events=[...complete.slice(0,2),row("terminal","room_finished",null,null,50),
+ row("student-left","participant_left","student","student-1",50),
+ row("host-left","participant_left","teacher","host-1",50)];
+ const proof=schoolOSVideoEvidenceSnapshot(events,"teacher",MeetingStatus.ENDED);
+ assert.equal(proof.seconds,45);
+ assert.equal(proof.minutes,1);
+ assert.equal(schoolOSVideoEvidenceSnapshot([...events].reverse(),"teacher",MeetingStatus.ENDED).evidenceSha256,proof.evidenceSha256);
+});

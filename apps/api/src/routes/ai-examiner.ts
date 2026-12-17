@@ -21,7 +21,7 @@ import {
   hashAIExaminerScanToken,
   validateAIExaminerOmrIngestion,
 } from "../lib/ai-examiner-scan-ingestion.js";
-import { aiExaminerLifecycleBlocker, assertAIExaminerEvaluationReady, assertAIExaminerReviewable, assertAIExaminerRubricActivatable } from "../lib/ai-examiner-policy.js";
+import { aiExaminerDocumentBlocker, assertAIExaminerDocumentCompatible, aiExaminerLifecycleBlocker, assertAIExaminerEvaluationReady, assertAIExaminerReviewable, assertAIExaminerRubricActivatable } from "../lib/ai-examiner-policy.js";
 import { assessAIExaminerReviewCompletion, reviewPolicyFromExamSnapshot } from "../lib/ai-examiner-review-policy.js";
 import {
   aiExaminerRegradeWindow,
@@ -196,7 +196,7 @@ async function examinationForManager(req: AuthRequest, examinationId: string) {
       subject: { select: { id: true, name: true } },
       batch: { select: { id: true, name: true } },
       branch: { select: { id: true, branchName: true } },
-      questionPaper: { select: { id: true, fileName: true, publishedAt: true } },
+      questionPaper: { select: { id: true, fileName: true, mimeType: true, publishedAt: true } },
       aiExaminerExamProfile: { select: { id: true, code: true, name: true, kind: true, version: true, status: true, branchId: true } },
       aiExaminerRubrics: { orderBy: { version: "desc" }, take: 20 },
       answerSheets: {
@@ -307,6 +307,10 @@ function readiness(exam: Awaited<ReturnType<typeof examinationForManager>>, eval
   const lifecycleBlocker = aiExaminerLifecycleBlocker(exam.status);
   if (lifecycleBlocker) blockers.push(lifecycleBlocker);
   if (!exam.questionPaper?.publishedAt) blockers.push("Publish the question paper");
+  if (exam.questionPaper) {
+    const documentBlocker = aiExaminerDocumentBlocker(exam.questionPaper.mimeType, aiExaminerProviderMode(), "Question paper");
+    if (documentBlocker) blockers.push(documentBlocker);
+  }
   if (!activeRubric) blockers.push("Activate a marking rubric");
   if (!exam._count.answerSheets) blockers.push("No answer sheets have been submitted");
   return {
@@ -1625,6 +1629,8 @@ router.post("/answer-sheets/:answerSheetId/evaluate", async (req: AuthRequest, r
     finalizedAt: sheet.finalizedAt,
   });
   if (!activeRubric) throw new AppError(409, "AI_EXAMINER_ACTIVE_RUBRIC_REQUIRED", "Activate a marking rubric before AI evaluation");
+  assertAIExaminerDocumentCompatible(exam.questionPaper!.mimeType, aiExaminerProviderMode(), "Question paper");
+  assertAIExaminerDocumentCompatible(sheet.mimeType, aiExaminerProviderMode(), "Answer sheet");
   if (sheet.status !== AnswerSheetStatus.SUBMITTED && sheet.status !== AnswerSheetStatus.LATE_SUBMITTED) {
     throw new AppError(409, "AI_EXAMINER_ANSWER_ALREADY_IN_REVIEW", "Only a submitted answer sheet can start a new AI evaluation");
   }
