@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import test from "node:test";
-import { autoPlaceCheckedCopyAnnotations, buildAIExaminerCheckedCopyDraft } from "./ai-examiner-checked-copy-state.js";
+import { autoPlaceCheckedCopyAnnotations, buildAIExaminerCheckedCopyDraft, measuredCheckedCopyPlacements } from "./ai-examiner-checked-copy-state.js";
 
 test("checked-copy rubric notes anchor only when localized evidence is available", () => {
   const draft = buildAIExaminerCheckedCopyDraft({
@@ -442,4 +442,42 @@ test("fully occupied page leaves a rubric annotation unresolved instead of forci
     ],
   });
   assert.equal(placements.length, 0);
+});
+
+test("measured correction moves from distant provisional position to free space immediately below the wrong step", () => {
+  const wrong = { pageNumber:1, x:.10, y:.30, width:.10, height:.012, text:"x = 6" };
+  const nextLine = { pageNumber:1, x:.10, y:.44, width:.30, height:.012, text:"Next question" };
+  const blocker = {pageNumber:1,x:.22,y:.28,width:.56,height:.08};
+  const old = {pageNumber:1,x:.26,y:.49,width:.18,height:.04};
+  const placements=measuredCheckedCopyPlacements({
+    lines:[wrong,nextLine],sourcePageCount:1,
+    annotations:[
+      {id:"cross",questionKey:"Q1",type:"CROSS",authorType:"TEACHER",approvalState:"APPROVED",sourceEvidence:"x = 6",anchor:{pageNumber:1,x:.204,y:.295,width:.014,height:.024}},
+      {id:"score-block",questionKey:"Q1",type:"QUESTION_SCORE",authorType:"TEACHER",approvalState:"APPROVED",anchor:blocker},
+      {id:"comment",questionKey:"Q1",type:"ERROR_LABEL",authorType:"AI",approvalState:"POSITION_REVIEW_REQUIRED",sourceEvidence:null,anchor:old},
+    ],
+  });
+  assert.equal(placements.length,1);
+  assert.equal(placements[0]!.id,"comment");
+  const a=placements[0]!.anchor;
+  assert.equal(a.evidenceText,"x = 6");
+  assert.equal(a.placementConfidence,.92);
+  assert.equal(a.pageNumber,1);
+  assert.ok(a.y>=wrong.y+wrong.height+.012);
+  assert.ok(a.y+a.height<=nextLine.y-.008);
+  assert.ok(a.x<=wrong.x+.02);
+  assert.ok(a.y>=blocker.y+blocker.height+.008);
+  assert.equal(old.y,.49,"original proposal remains unchanged until persisted");
+});
+
+test("measured correction stays unresolved when the wrong step is ambiguous", () => {
+  const lines=[
+    {pageNumber:1,x:.1,y:.3,width:.1,height:.02,text:"x = 6"},
+    {pageNumber:1,x:.1,y:.5,width:.1,height:.02,text:"x = 7"},
+  ];
+  const placements=measuredCheckedCopyPlacements({lines,sourcePageCount:1,annotations:[
+    ...lines.map((line,index)=>({id:"cross"+index,questionKey:"Q1",type:"CROSS" as const,authorType:"TEACHER" as const,approvalState:"APPROVED" as const,sourceEvidence:line.text,anchor:null})),
+    {id:"comment",questionKey:"Q1",type:"ERROR_LABEL",authorType:"AI",approvalState:"POSITION_REVIEW_REQUIRED",sourceEvidence:null,anchor:null},
+  ]});
+  assert.equal(placements.length,0);
 });
