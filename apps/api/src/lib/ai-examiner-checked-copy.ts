@@ -325,11 +325,18 @@ function marginCallout(question: CheckedCopyQuestion, page: PageRaster, slot: nu
   return `<g transform="rotate(${slot % 2 ? 1 : -1} ${x + boxWidth / 2} ${y + boxHeight / 2})"><rect x="${x}" y="${y}" width="${boxWidth}" height="${boxHeight}" rx="14" fill="white" fill-opacity=".82" stroke="${RED}" stroke-width="3"/><text x="${x + 18}" y="${y + 42}" fill="${RED}" font-family="DejaVu Sans" font-style="italic" font-weight="700" font-size="${font}">${xml(final)}</text>${lines.map((line,index)=>`<text x="${x+18}" y="${y+73+index*(font+2)}" fill="${RED}" font-family="DejaVu Sans" font-style="italic" font-size="${font*.75}">${xml(line)}</text>`).join("")}</g>`;
 }
 
+// Draft previews display positioned proposals without changing persisted approval state.
+function visibleAnnotation(input:CheckedCopyInput,annotation:CheckedCopyPersistedAnnotation){
+  return annotation.approvalState==="APPROVED" ||
+    (input.renderLabel==="Draft Preview" && !!annotation.anchor &&
+      (annotation.approvalState==="AI_DRAFT" || annotation.approvalState==="POSITION_REVIEW_REQUIRED"));
+}
+
 function overlaySvg(input: CheckedCopyInput, page: PageRaster, pageIndex: number, pages: PageRaster[], hintsByQuestion: Map<string, CheckedCopyHint[]>) {
   const elements: string[] = [];
   let exactOnPage = 0;
   if (input.annotations) {
-    const rows = input.annotations.filter(annotation => annotation.approvalState === "APPROVED" && annotation.anchor?.pageNumber === pageIndex + 1);
+    const rows = input.annotations.filter(annotation => visibleAnnotation(input,annotation) && annotation.anchor?.pageNumber === pageIndex + 1);
     exactOnPage = rows.length;
     elements.push(...rows.filter(annotation => annotation.type !== "TICK" && annotation.type !== "CROSS").map(annotation => persistedAnnotationSvg(annotation, page)));
   } else {
@@ -386,7 +393,7 @@ export async function renderAIExaminerCheckedCopy(input: CheckedCopyInput): Prom
   try {
     const pages=await rasterizeSource(input.source,directory), hintsByQuestion=annotationHintsByQuestion(input.diagnostics);
     for (const annotation of input.annotations ?? []) {
-      if (annotation.approvalState !== "APPROVED") continue;
+      if (!visibleAnnotation(input,annotation)) continue;
       const anchor = annotation.anchor;
       if (!anchor || !Number.isInteger(anchor.pageNumber) || anchor.pageNumber < 1 || anchor.pageNumber > pages.length ||
           ![anchor.x, anchor.y, anchor.width, anchor.height, anchor.rotation ?? 0].every(Number.isFinite) ||
@@ -401,11 +408,12 @@ export async function renderAIExaminerCheckedCopy(input: CheckedCopyInput): Prom
       const overlayPath=path.join(directory,`overlay-${index+1}.svg`),outputPath=path.join(directory,`checked-${String(index+1).padStart(3,"0")}.jpg`);
       await writeFile(overlayPath,overlay.svg,"utf8");
       const overlayRasterPath=path.join(directory,`overlay-${index+1}.png`);
-      // Rasterize SVG separately with an explicit transparent background and RGBA output.
-      await command("magick",["-background","none",overlayPath,"-alpha","on","PNG32:"+overlayRasterPath]);
+      // Use the same explicit SVG delegate in CI and the API image. ImageMagick's
+      // implicit SVG backend can misplace transformed text at the page origin.
+      await command("rsvg-convert",["--output",overlayRasterPath,overlayPath]);
       // Explicitly draw approved pen marks on the raster overlay rather than relying
       // on SVG path delegate support for these critical grading symbols.
-      const marks=(input.annotations ?? []).filter(a=>a.approvalState==="APPROVED" && a.anchor?.pageNumber===index+1 && (a.type==="TICK" || a.type==="CROSS"));
+      const marks=(input.annotations ?? []).filter(a=>visibleAnnotation(input,a) && a.anchor?.pageNumber===index+1 && (a.type==="TICK" || a.type==="CROSS"));
       for (const mark of marks) {
         const a=mark.anchor!;
         const w=a.width*page.width,h=a.height*page.height,cx=(a.x+a.width/2)*page.width,cy=(a.y+a.height/2)*page.height;
@@ -423,9 +431,12 @@ export async function renderAIExaminerCheckedCopy(input: CheckedCopyInput): Prom
       await command("magick",[page.sourcePath,"-colorspace","sRGB","-type","TrueColor",overlayRasterPath,"-compose","over","-composite","-alpha","remove","-alpha","off","-colorspace","sRGB","-type","TrueColor","-strip","-quality","92",outputPath]);
       rendered.push({bytes:await readFile(outputPath),width:page.width,height:page.height});
     }
-    const approved=input.annotations?.filter(annotation=>annotation.approvalState==="APPROVED")??[];
+    // Unplaced active proposals are omitted visually, but still count toward
+    // draft placement completeness. Final metadata remains approved-only.
+    const placementRows=input.annotations?.filter(annotation=>input.renderLabel==="Draft Preview"
+      ? annotation.approvalState!=="REJECTED" : annotation.approvalState==="APPROVED")??[];
     const placement=input.annotations
-      ? (approved.length && approved.every(annotation=>annotation.anchor) ? "EXACT" : approved.some(annotation=>annotation.anchor) ? "MIXED" : "APPROXIMATE")
+      ? (placementRows.length && placementRows.every(annotation=>annotation.anchor) ? "EXACT" : placementRows.some(annotation=>annotation.anchor) ? "MIXED" : "APPROXIMATE")
       : exactHintCount===0 ? "APPROXIMATE" : "MIXED";
     return {pdf:pdfFromJpegs(rendered),placement,pageCount:pages.length,exactHintCount};
   } finally {

@@ -291,7 +291,7 @@ export function measuredCheckedCopyPlacements(input: {
     let line=uniqueMeasuredLine(lines,row.sourceEvidence);
     const questionRows=input.annotations.filter(a=>a.questionKey===row.questionKey&&a.approvalState!=="REJECTED");
     const questionHints=hints.get(row.questionKey.toLocaleLowerCase("en"))??[];
-    if(!line && row.type==="ERROR_LABEL"){
+    if(!line && (row.type==="ERROR_LABEL"||row.type==="TEXT_COMMENT")){
       const wrong=[...new Set(questionRows.filter(a=>a.type==="CROSS").map(a=>uniqueMeasuredLine(lines,a.sourceEvidence)).filter((a):a is MeasuredLine=>!!a))];
       if(wrong.length===1)line=wrong[0]!;
     }
@@ -315,8 +315,10 @@ export function measuredCheckedCopyPlacements(input: {
     const symbol=row.type==="TICK"||row.type==="CROSS";
     const right=line.x+line.width+.012;
     const left=line.x-width-.012;
-    const candidates=[right,left,...(!symbol?Array.from({length:12},(_,i)=>right+(i+1)*.032):[])];
-    const candidate=candidates.map(x=>({pageNumber:line.pageNumber,x,y,width,height}))
+    const candidates=[right,...(!symbol?Array.from({length:24},(_,i)=>right+(i+1)*.012):[]),left];
+    const nearby=candidates.map(x=>({pageNumber:line.pageNumber,x,y,width,height}));
+    if(row.type==="ERROR_LABEL"||row.type==="TEXT_COMMENT") nearby.push({pageNumber:line.pageNumber,x:line.x,y:line.y+line.height+.012,width,height});
+    const candidate=nearby
       .find(a=>a.x>=0&&a.y>=0&&a.x+a.width<=1&&a.y+a.height<=1&&!collides(a,occupied));
     if(!candidate){
       if(row.anchor)occupied.push(row.anchor);
