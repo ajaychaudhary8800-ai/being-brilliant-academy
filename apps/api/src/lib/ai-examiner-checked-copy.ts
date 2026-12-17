@@ -408,8 +408,9 @@ export async function renderAIExaminerCheckedCopy(input: CheckedCopyInput): Prom
       const overlayPath=path.join(directory,`overlay-${index+1}.svg`),outputPath=path.join(directory,`checked-${String(index+1).padStart(3,"0")}.jpg`);
       await writeFile(overlayPath,overlay.svg,"utf8");
       const overlayRasterPath=path.join(directory,`overlay-${index+1}.png`);
-      // Rasterize SVG separately with an explicit transparent background and RGBA output.
-      await command("magick",["-background","none",overlayPath,"-alpha","on","PNG32:"+overlayRasterPath]);
+      // Use the same explicit SVG delegate in CI and the API image. ImageMagick's
+      // implicit SVG backend can misplace transformed text at the page origin.
+      await command("rsvg-convert",["--output",overlayRasterPath,overlayPath]);
       // Explicitly draw approved pen marks on the raster overlay rather than relying
       // on SVG path delegate support for these critical grading symbols.
       const marks=(input.annotations ?? []).filter(a=>visibleAnnotation(input,a) && a.anchor?.pageNumber===index+1 && (a.type==="TICK" || a.type==="CROSS"));
