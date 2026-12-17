@@ -310,7 +310,10 @@ export function measuredCheckedCopyPlacements(input: {
     const line=matches.get(row.id);
     if(!line)continue;
     if(row.anchor){const old=occupied.indexOf(row.anchor);if(old>=0)occupied.splice(old,1);}
-    const [width,height]=placementSize(row.type);
+    const [width,defaultHeight]=placementSize(row.type);
+    // Single-line rubric scores need no tall text box. Keep neighboring rows
+    // independent while retaining the same collision padding and review gate.
+    const height=row.type==="RUBRIC_NOTE"?0.024:defaultHeight;
     const y=line.y+(line.height-height)/2;
     const symbol=row.type==="TICK"||row.type==="CROSS";
     const right=line.x+line.width+.012;
