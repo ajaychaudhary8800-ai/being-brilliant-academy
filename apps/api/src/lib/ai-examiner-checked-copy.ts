@@ -88,16 +88,23 @@ function compact(value: string | null | undefined, maximum = 120) {
   return normalized.length <= maximum ? normalized : normalized.slice(0, maximum - 1).trimEnd() + "…";
 }
 
-function checkedCopyDisplayText(annotation: CheckedCopyPersistedAnnotation) {
+export function checkedCopyDisplayText(annotation: CheckedCopyPersistedAnnotation) {
   const raw = annotation.content || "";
-  const score = raw.match(/([+-]?\d+(?:\.\d+)?)\s*\/\s*(\d+(?:\.\d+)?)/);
+  // Rubric notes are stored as "criterion: +awarded/max — rationale".
+  // A mathematical fraction inside the criterion is not a grading fraction.
+  const score = annotation.type === "RUBRIC_NOTE"
+    ? (raw.match(/:\s*\+(\d+(?:\.\d+)?)\s*\/\s*(\d+(?:\.\d+)?)(?=\s*(?:—|$))/) ?? raw.match(/^\s*\+?(\d+(?:\.\d+)?)\s*\/\s*(\d+(?:\.\d+)?)\s*$/))
+    : raw.match(/([+-]?\d+(?:\.\d+)?)\s*\/\s*(\d+(?:\.\d+)?)/);
   if (annotation.type === "ERROR_LABEL") return "Recheck";
   if (annotation.type === "QUESTION_SCORE" && score) return `${score[1]!.replace(/^\+/, "")}/${score[2]}`;
   if (annotation.type === "PAGE_SCORE" && score) return `${score[1]!.replace(/^\+/, "")}/${score[2]}`;
   if (annotation.type === "TOTAL_SCORE" && score) return `Total ${score[1]!.replace(/^\+/, "")}/${score[2]}`;
   if (annotation.type !== "RUBRIC_NOTE" || !score) return raw;
-  const awarded = Number(score[1]), maximum = Number(score[2]), label = `${score[1]!.replace(/^\+/, "")}/${score[2]}`;
-  return awarded <= 0 ? `✕ ${label}` : Number.isFinite(maximum) && awarded >= maximum ? `✓ ${label}` : label;
+  const awarded = Number(score[1]), maximum = Number(score[2]);
+  if (!Number.isFinite(awarded) || !Number.isFinite(maximum) || maximum <= 0 || awarded < 0 || awarded > maximum ||
+      (annotation.marks != null && Math.abs(annotation.marks - awarded) > 1e-8)) return raw;
+  const label = `${score[1]}/${score[2]}`;
+  return awarded === 0 ? `✕ ${label}` : awarded === maximum ? `✓ ${label}` : label;
 }
 
 function wrap(value: string, maxCharacters: number, maxLines: number) {
