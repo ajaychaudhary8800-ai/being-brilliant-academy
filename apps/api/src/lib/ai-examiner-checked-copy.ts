@@ -27,6 +27,8 @@ export type CheckedCopyAnchor = {
   width: number;
   height: number;
   rotation?: number | null;
+  placementConfidence?: number | null;
+  evidenceText?: string | null;
 };
 
 export type CheckedCopyPersistedAnnotation = {
@@ -340,7 +342,9 @@ function marginCallout(question: CheckedCopyQuestion, page: PageRaster, slot: nu
 function visibleAnnotation(input:CheckedCopyInput,annotation:CheckedCopyPersistedAnnotation){
   return annotation.approvalState==="APPROVED" ||
     (input.renderLabel==="Draft Preview" && !!annotation.anchor &&
-      (annotation.approvalState==="AI_DRAFT" || annotation.approvalState==="POSITION_REVIEW_REQUIRED"));
+      (annotation.approvalState==="AI_DRAFT" ||
+       (annotation.approvalState==="POSITION_REVIEW_REQUIRED" &&
+        annotation.anchor.placementConfidence===.92 && !!annotation.anchor.evidenceText?.trim())));
 }
 
 function overlaySvg(input: CheckedCopyInput, page: PageRaster, pageIndex: number, pages: PageRaster[], hintsByQuestion: Map<string, CheckedCopyHint[]>) {
@@ -370,7 +374,8 @@ function overlaySvg(input: CheckedCopyInput, page: PageRaster, pageIndex: number
   }
 
   const revision = input.checkedCopyRevision ? ` • checked-copy revision ${input.checkedCopyRevision}` : "";
-  const footer = `Ranpal AI Examiner • Checked Copy • ${input.renderLabel ?? "Approved"} • evaluation revision ${input.evaluationRevision}${revision}`;
+  const omitted=input.renderLabel==="Draft Preview"?(input.annotations??[]).filter(row=>row.approvalState!=="REJECTED"&&!visibleAnnotation(input,row)).length:0;
+  const footer = `Ranpal AI Examiner • Checked Copy • ${input.renderLabel ?? "Approved"} • evaluation revision ${input.evaluationRevision}${revision}${omitted? ` • ${omitted} unverified omitted`:""}`;
   elements.push(`<rect x="0" y="${page.height-38}" width="${page.width}" height="38" fill="white" fill-opacity=".86"/><text x="18" y="${page.height-12}" fill="#5b6472" font-family="DejaVu Sans" font-size="${Math.max(14,page.width*.012)}">${xml(footer)}</text>`);
   return { svg:`<svg xmlns="http://www.w3.org/2000/svg" width="${page.width}" height="${page.height}" viewBox="0 0 ${page.width} ${page.height}"><g>${elements.join("")}</g></svg>`, exactOnPage };
 }
@@ -447,7 +452,7 @@ export async function renderAIExaminerCheckedCopy(input: CheckedCopyInput): Prom
     const placementRows=input.annotations?.filter(annotation=>input.renderLabel==="Draft Preview"
       ? annotation.approvalState!=="REJECTED" : annotation.approvalState==="APPROVED")??[];
     const placement=input.annotations
-      ? (placementRows.length && placementRows.every(annotation=>annotation.anchor) ? "EXACT" : placementRows.some(annotation=>annotation.anchor) ? "MIXED" : "APPROXIMATE")
+      ? (placementRows.length && placementRows.every(annotation=>annotation.anchor&&visibleAnnotation(input,annotation)) ? "EXACT" : placementRows.some(annotation=>annotation.anchor&&visibleAnnotation(input,annotation)) ? "MIXED" : "APPROXIMATE")
       : exactHintCount===0 ? "APPROXIMATE" : "MIXED";
     return {pdf:pdfFromJpegs(rendered),placement,pageCount:pages.length,exactHintCount};
   } finally {
