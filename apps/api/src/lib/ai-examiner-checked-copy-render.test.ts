@@ -31,7 +31,7 @@ const base:CheckedCopyInput={
  annotations:[
   {type:"TICK",approvalState:"APPROVED",anchor:{pageNumber:1,x:.5,y:.2,width:.05,height:.05}},
   {type:"CROSS",approvalState:"APPROVED",anchor:{pageNumber:2,x:.7,y:.4,width:.05,height:.05}},
-  {type:"TICK",approvalState:"POSITION_REVIEW_REQUIRED",anchor:{pageNumber:2,x:.2,y:.5,width:.05,height:.05}},
+  {type:"TICK",approvalState:"POSITION_REVIEW_REQUIRED",anchor:{pageNumber:2,x:.2,y:.5,width:.05,height:.05,placementConfidence:.92,evidenceText:"Measured answer line"}},
  ]
 };
 
@@ -76,6 +76,8 @@ test("draft PDF displays positioned proposals and comments; approved PDF exclude
   {type:"RUBRIC_NOTE",content:"Correct division: x = 15/3: +1/1 — correct step",marks:1,approvalState:"AI_DRAFT",anchor:{pageNumber:1,x:.30,y:.55,width:.09,height:.024}},
   {type:"CROSS",approvalState:"REJECTED",anchor:{pageNumber:1,x:.75,y:.70,width:.05,height:.05}},
   {type:"TEXT_COMMENT",content:"Unplaced",approvalState:"POSITION_REVIEW_REQUIRED",anchor:null},
+  {type:"CROSS",approvalState:"POSITION_REVIEW_REQUIRED",anchor:{pageNumber:1,x:.75,y:.50,width:.05,height:.05,placementConfidence:.68,evidenceText:"Provider guessed location"}},
+  {type:"TICK",approvalState:"POSITION_REVIEW_REQUIRED",anchor:{pageNumber:2,x:.75,y:.15,width:.05,height:.05,placementConfidence:.92,evidenceText:""}},
   {type:"TICK",approvalState:"AI_DRAFT",anchor:null},
  ];
  const original=JSON.stringify(annotations);
@@ -112,7 +114,7 @@ test("draft PDF displays positioned proposals and comments; approved PDF exclude
 
 test("draft preview validates positioned proposals while final render ignores them",{skip:!toolsAvailable},async()=>{
  const annotations:NonNullable<CheckedCopyInput["annotations"]>=[
-  {type:"CROSS",approvalState:"POSITION_REVIEW_REQUIRED",anchor:{pageNumber:3,x:.2,y:.2,width:.05,height:.05}},
+  {type:"CROSS",approvalState:"POSITION_REVIEW_REQUIRED",anchor:{pageNumber:3,x:.2,y:.2,width:.05,height:.05,placementConfidence:.92,evidenceText:"Measured answer line"}},
  ];
  await assert.rejects(renderAIExaminerCheckedCopy({...base,annotations,renderLabel:"Draft Preview"}),/invalid page or bounds/);
  const approved=await renderAIExaminerCheckedCopy({...base,annotations,renderLabel:"Approved"});
