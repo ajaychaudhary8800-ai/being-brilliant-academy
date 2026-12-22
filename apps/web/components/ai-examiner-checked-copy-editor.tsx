@@ -121,7 +121,12 @@ export function AIExaminerCheckedCopyEditor({evaluationId,teacherView=false}:{ev
   }
   function handleCanvasUp(event:ReactPointerEvent<HTMLDivElement>){
     if(freehandRef.current.length){const points=[...freehandRef.current];freehandRef.current=[];if(points.length>1){const xs=points.map(p=>p.x),ys=points.map(p=>p.y),x=Math.min(...xs),y=Math.min(...ys),maxX=Math.max(...xs),maxY=Math.max(...ys);void createAnnotation("FREEHAND",{pageNumber:page,x,y,width:Math.max(.01,maxX-x),height:Math.max(.01,maxY-y),rotation:0,placementConfidence:1,evidenceText:null},{points});}try{event.currentTarget.releasePointerCapture(event.pointerId);}catch{}return;}
-    const drag=dragRef.current;dragRef.current=null;if(drag){const row=revision?.annotations.find(item=>item.id===drag.id);if(row?.anchor)void patchAnnotation(row.id,{anchor:row.anchor});}
+    const drag=dragRef.current;dragRef.current=null;
+    if(drag){
+      const row=revision?.annotations.find(item=>item.id===drag.id),a=row?.anchor,b=drag.anchor;
+      // Selecting an existing marker with no actual movement is not placement.
+      if(row&&a&&(["x","y","width","height"] as const).some(key=>Math.abs(a[key]-b[key])>1e-6))void patchAnnotation(row.id,{anchor:a});
+    }
   }
   function startDrag(event:ReactPointerEvent,id:string,mode:"move"|"resize"){
     if(!revision||revision.status!=="DRAFT")return;event.stopPropagation();const row=revision.annotations.find(item=>item.id===id);if(!row?.anchor||row.type==="FREEHAND")return;
