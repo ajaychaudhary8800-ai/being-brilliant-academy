@@ -43,13 +43,17 @@ export function checkedCopyPatchApprovalState(input: {
   requested?: AIExaminerAnnotationApprovalState;
   hasAnchor: boolean;
   anchorProvided: boolean;
+  sourceMatched?: boolean;
 }): AIExaminerAnnotationApprovalState {
   if (input.requested==="REJECTED") return "REJECTED";
   if (!input.hasAnchor) return "POSITION_REVIEW_REQUIRED";
-  if (input.requested==="APPROVED" || input.requested==="POSITION_REVIEW_REQUIRED") return input.requested;
-  if (input.current==="POSITION_REVIEW_REQUIRED" && !input.anchorProvided) return "POSITION_REVIEW_REQUIRED";
-  if (input.requested) return input.requested;
-  return input.current==="POSITION_REVIEW_REQUIRED" ? "AI_DRAFT" : input.current;
+  if (input.requested==="POSITION_REVIEW_REQUIRED") return input.requested;
+  // Moving a mark always requires a fresh review, even when previously approved.
+  if (input.anchorProvided) return "AI_DRAFT";
+  if (input.current==="POSITION_REVIEW_REQUIRED") {
+    return input.requested==="APPROVED" && input.sourceMatched ? "APPROVED" : "POSITION_REVIEW_REQUIRED";
+  }
+  return input.requested ?? input.current;
 }
 
 function placementState(anchor: z.infer<typeof checkedCopyAnchorSchema> | null) {

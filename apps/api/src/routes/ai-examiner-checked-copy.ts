@@ -335,8 +335,9 @@ router.patch("/checked-copy/revisions/:revisionId/annotations/:annotationId",asy
   if(body.type&&["QUESTION_SCORE","PAGE_SCORE","TOTAL_SCORE"].includes(body.type)) throw new AppError(422,"AI_CHECKED_COPY_SCORE_MANAGED","Only grading workflow can create score annotations");
   const anchorProvided=Object.prototype.hasOwnProperty.call(body,"anchor"), requestedState=body.approvalState;
   const hasAnchor=anchorProvided?Boolean(body.anchor):Boolean(current.anchor);
-  const state=checkedCopyPatchApprovalState({current:current.approvalState,requested:requestedState,hasAnchor,anchorProvided});
-  if(state===AIExaminerAnnotationApprovalState.APPROVED&&!hasAnchor) throw new AppError(422,"AI_CHECKED_COPY_POSITION_REQUIRED","Approve an annotation only after placing it on the relevant answer-sheet region");
+  const sourceMatched=Number(current.anchor?.placementConfidence)===0.92&&Boolean(current.anchor?.evidenceText);
+  const state=checkedCopyPatchApprovalState({current:current.approvalState,requested:requestedState,hasAnchor,anchorProvided,sourceMatched});
+  if(requestedState===AIExaminerAnnotationApprovalState.APPROVED&&state!==AIExaminerAnnotationApprovalState.APPROVED) throw new AppError(422,"AI_CHECKED_COPY_POSITION_REQUIRED","Approve an annotation only after placing it on the relevant answer-sheet region");
   const updated=await prisma.$transaction(async tx=>{
     if(anchorProvided){
       if(body.anchor) await tx.aIExaminerAnnotationAnchor.upsert({where:{annotationId},update:{...body.anchor},create:{organizationId:req.auth!.organizationId,annotationId,...body.anchor}});
