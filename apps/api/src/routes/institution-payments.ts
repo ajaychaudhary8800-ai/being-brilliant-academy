@@ -1,3 +1,4 @@
+import { env } from "../config.js";
 import "express-async-errors";
 import { InstitutionPaymentOrderStatus, PaymentGatewayMode, Prisma, Role } from "@prisma/client";
 import { Router } from "express";
@@ -90,7 +91,7 @@ router.put("/organization/payment-gateway", requireAuth, allow(Role.SUPER_ADMIN)
     Boolean(data.keySecret) ||
     Boolean(data.webhookSecret);
 
-  const create = {
+  const create = () => ({
     organizationId,
     provider: "RAZORPAY",
     mode: data.mode,
@@ -103,7 +104,7 @@ router.put("/organization/payment-gateway", requireAuth, allow(Role.SUPER_ADMIN)
     lastVerifiedAt: null,
     createdById: req.auth!.userId,
     updatedById: req.auth!.userId,
-  };
+  });
   const update: Prisma.InstitutionPaymentGatewayUpdateInput = {
     mode: data.mode,
     keyId: data.keyId,
@@ -115,11 +116,12 @@ router.put("/organization/payment-gateway", requireAuth, allow(Role.SUPER_ADMIN)
     ...(credentialsChanged ? { isEnabled: false, lastVerifiedAt: null } : {}),
   };
 
-  const saved = await systemPrisma.institutionPaymentGateway.upsert({
-    where: { organizationId },
-    create,
-    update,
-  });
+  const saved = existing
+    ? await systemPrisma.institutionPaymentGateway.update({
+        where: { id: existing.id },
+        data: update,
+      })
+    : await systemPrisma.institutionPaymentGateway.create({ data: create() });
   await systemPrisma.auditLog.create({
     data: {
       organizationId,
@@ -158,6 +160,7 @@ router.post("/organization/payment-gateway/verify", requireAuth, allow(Role.SUPE
 
 router.patch("/organization/payment-gateway/status", requireAuth, allow(Role.SUPER_ADMIN), async (req: AuthRequest, res) => {
   const { isEnabled } = z.object({ isEnabled: z.boolean() }).strict().parse(req.body);
+  if (isEnabled && env.SCHOOLOS_RESTRICTED_CORE_LAUNCH) throw new AppError(409, "SCHOOLOS_COLLECTIONS_DISABLED", "Online collections are disabled for the restricted launch");
   const organizationId = req.auth!.organizationId;
   const gateway = await systemPrisma.institutionPaymentGateway.findUnique({ where: { organizationId } });
   if (!gateway) throw new AppError(404, "PAYMENT_GATEWAY_NOT_FOUND", "Payment gateway is not configured");

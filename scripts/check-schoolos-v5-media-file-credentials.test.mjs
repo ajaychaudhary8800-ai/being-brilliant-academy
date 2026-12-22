@@ -103,7 +103,7 @@ test("V5 staging uses an API-only protected file for four existing auth/mail/Vau
   assert.equal((compose.match(/external: true/g) ?? []).length, 4);
 });
 
-async function runAppEntrypoint(content, injected = {}) {
+async function runAppEntrypoint(content, injected = {}, extraAssertions = []) {
   const dir = await mkdtemp(join(tmpdir(), "schoolos-v5-app-"));
   const file = join(dir, "app.env");
   try {
@@ -115,6 +115,7 @@ async function runAppEntrypoint(content, injected = {}) {
         '[ "$JWT_REFRESH_SECRET" = "original-refresh-fixture-12345678901234" ]',
         '[ "$SMTP_PASSWORD" = "mail-secret-unchanged" ]',
         '[ "$COMMERCIAL_DOCUMENT_ENCRYPTION_KEY" = "original-vault-fixture-123456789012345" ]',
+        ...extraAssertions,
       ].join(" && "));
     const result = spawnSync("sh", ["-c", script], {
       env: {
@@ -217,4 +218,33 @@ test("missing, duplicate and unsupported secret file records fail closed", async
 test("provider file is treated as literal data rather than evaluated shell", async () => {
   const r = await runEntrypoint(fixture.replace("fixture-key", "$(exit 75)"));
   assert.equal(r.status, 0);
+});
+
+const providerKeys = ["AI_EXAMINER_PROVIDER_URL","AI_EXAMINER_API_KEY","AI_EXAMINER_MODEL","AI_EXAMINER_SECOND_PASS_PROVIDER_URL","AI_EXAMINER_SECOND_PASS_API_KEY","AI_EXAMINER_SECOND_PASS_MODEL","AI_EXAMINER_CODE_RUNNER_URL","AI_EXAMINER_CODE_RUNNER_TOKEN","PAYMENT_CREDENTIAL_ENCRYPTION_KEY"];
+const primaryFixture = "AI_EXAMINER_PROVIDER_URL=https://fixture.invalid/responses\nAI_EXAMINER_API_KEY=fixture-ai-private-key\nAI_EXAMINER_MODEL=fixture-model\n";
+const paymentFixture = "PAYMENT_CREDENTIAL_ENCRYPTION_KEY=fixture-payment-key-12345678901234567890\n";
+test("optional V5 provider settings use the protected API file, not Compose variables", async () => {
+  const compose = await readFile(composeUrl, "utf8");
+  for (const name of providerKeys) assert.ok(!compose.includes(name), name);
+  const result = await runAppEntrypoint(appFixture + primaryFixture + paymentFixture, {}, [
+    '[ "$AI_EXAMINER_API_KEY" = "fixture-ai-private-key" ]',
+    '[ "$PAYMENT_CREDENTIAL_ENCRYPTION_KEY" = "fixture-payment-key-12345678901234567890" ]',
+  ]);
+  assert.equal(result.status, 0, result.output);
+  assert.equal(result.output, "");
+});
+test("provider loader rejects incomplete groups, duplicate, short key and shared injection", async () => {
+  for (const [file, injected] of [
+    [appFixture + "AI_EXAMINER_API_KEY=fixture-ai-private-key\n", {}],
+    [appFixture + "AI_EXAMINER_SECOND_PASS_PROVIDER_URL=https://fixture.invalid\nAI_EXAMINER_SECOND_PASS_API_KEY=fixture-secret\nAI_EXAMINER_SECOND_PASS_MODEL=fixture-model\n", {}],
+    [appFixture + primaryFixture + "AI_EXAMINER_CODE_RUNNER_URL=https://fixture.invalid\n", {}],
+    [appFixture + paymentFixture + paymentFixture, {}],
+    [appFixture + "PAYMENT_CREDENTIAL_ENCRYPTION_KEY=short\n", {}],
+    [appFixture, { AI_EXAMINER_API_KEY: "fixture-ai-private-key" }],
+  ]) {
+    const result = await runAppEntrypoint(file, injected);
+    assert.notEqual(result.status, 0);
+    assert.ok(!result.output.includes("fixture-ai-private-key"));
+    assert.ok(!result.output.includes("fixture-payment-key"));
+  }
 });

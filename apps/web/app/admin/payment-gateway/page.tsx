@@ -267,19 +267,19 @@ export default function PaymentGatewayPage() {
 
           <div className="mt-5 grid gap-4 md:grid-cols-2">
             <label className="text-sm font-semibold">Mode
-              <select className="field mt-1" value={mode} onChange={event => setMode(event.target.value as "TEST" | "LIVE")}>
+              <select className="form-input min-w-0 dark:border-slate-700 dark:bg-slate-950 dark:text-slate-100" value={mode} onChange={event => setMode(event.target.value as "TEST" | "LIVE")}>
                 <option value="TEST">Test</option>
                 <option value="LIVE">Live</option>
               </select>
             </label>
             <label className="text-sm font-semibold">Razorpay Key ID
-              <input className="field mt-1" value={keyId} onChange={event => setKeyId(event.target.value)} placeholder={mode === "LIVE" ? "rzp_live_..." : "rzp_test_..."} />
+              <input className="form-input min-w-0 dark:border-slate-700 dark:bg-slate-950 dark:text-slate-100" value={keyId} onChange={event => setKeyId(event.target.value)} placeholder={mode === "LIVE" ? "rzp_live_..." : "rzp_test_..."} />
             </label>
             <label className="text-sm font-semibold">Key Secret
-              <input type="password" className="field mt-1" value={keySecret} onChange={event => setKeySecret(event.target.value)} placeholder={gateway?.hasKeySecret ? "Leave blank to keep existing secret" : "Required"} autoComplete="new-password" />
+              <input type="password" className="form-input min-w-0 dark:border-slate-700 dark:bg-slate-950 dark:text-slate-100" value={keySecret} onChange={event => setKeySecret(event.target.value)} placeholder={gateway?.hasKeySecret ? "Leave blank to keep existing secret" : "Required"} autoComplete="new-password" />
             </label>
             <label className="text-sm font-semibold">Webhook Secret
-              <input type="password" className="field mt-1" value={webhookSecret} onChange={event => setWebhookSecret(event.target.value)} placeholder={gateway?.hasWebhookSecret ? "Leave blank to keep existing secret" : "Required"} autoComplete="new-password" />
+              <input type="password" className="form-input min-w-0 dark:border-slate-700 dark:bg-slate-950 dark:text-slate-100" value={webhookSecret} onChange={event => setWebhookSecret(event.target.value)} placeholder={gateway?.hasWebhookSecret ? "Leave blank to keep existing secret" : "Required"} autoComplete="new-password" />
             </label>
           </div>
 
@@ -300,13 +300,13 @@ export default function PaymentGatewayPage() {
           </div>
 
           <div className="mt-6 flex flex-wrap gap-3">
-            <button disabled={busy !== "" || !snapshot?.encryptionReady || paymentMethods.length === 0} onClick={() => void save()} className="btn bg-brand-700 text-white">
+            <button disabled={busy !== "" || !snapshot?.encryptionReady || paymentMethods.length === 0} onClick={() => void save()} className="inline-flex min-h-10 items-center justify-center gap-2 rounded-xl border px-4 py-2 text-sm font-semibold transition disabled:cursor-not-allowed disabled:opacity-50 border-brand-700 bg-brand-700 text-white">
               <ShieldCheck size={17}/>{busy === "save" ? "Saving…" : "Save securely"}
             </button>
-            <button disabled={busy !== "" || !configured} onClick={() => void verify()} className="btn">
+            <button disabled={busy !== "" || !configured} onClick={() => void verify()} className="inline-flex min-h-10 items-center justify-center gap-2 rounded-xl border px-4 py-2 text-sm font-semibold transition disabled:cursor-not-allowed disabled:opacity-50 border-slate-300 dark:border-slate-700">
               <RefreshCw size={17}/>{busy === "verify" ? "Verifying…" : "Verify credentials"}
             </button>
-            <button disabled={busy !== "" || !verified} onClick={() => void changeStatus(!enabled)} className={`btn ${enabled ? "border-red-200 text-red-700" : "bg-emerald-700 text-white"}`}>
+            <button disabled={busy !== "" || !verified} onClick={() => void changeStatus(!enabled)} className={`inline-flex min-h-10 items-center justify-center gap-2 rounded-xl border px-4 py-2 text-sm font-semibold transition disabled:cursor-not-allowed disabled:opacity-50 ${enabled ? "border-red-200 text-red-700" : "border-emerald-700 bg-emerald-700 text-white"}`}>
               {enabled ? <XCircle size={17}/> : <CheckCircle2 size={17}/>}
               {busy === "status" ? "Updating…" : enabled ? "Disable online fees" : "Enable online fees"}
             </button>
@@ -336,7 +336,7 @@ export default function PaymentGatewayPage() {
       <section className="card mt-6 overflow-hidden">
         <div className="flex flex-wrap items-center justify-between gap-3 border-b p-5">
           <div><h2 className="text-xl font-bold">Online fee transactions</h2><p className="text-sm text-slate-500">Provider order/payment IDs, verified receipts, failures, refunds and reconciliation status.</p></div>
-          <button type="button" onClick={() => void load()} className="btn"><RefreshCw size={16}/>Refresh</button>
+          <button type="button" onClick={() => void load()} className="inline-flex min-h-10 items-center justify-center gap-2 rounded-xl border px-4 py-2 text-sm font-semibold transition disabled:cursor-not-allowed disabled:opacity-50 border-slate-300 dark:border-slate-700"><RefreshCw size={16}/>Refresh</button>
         </div>
         <div className="overflow-x-auto">
           <table className="w-full min-w-[1100px] text-left text-sm">
