@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import test from "node:test";
-import { autoPlaceCheckedCopyAnnotations, buildAIExaminerCheckedCopyDraft, measuredCheckedCopyPlacements } from "./ai-examiner-checked-copy-state.js";
+import { autoPlaceCheckedCopyAnnotations, buildAIExaminerCheckedCopyDraft, measuredCheckedCopyPlacements, checkedCopyPatchApprovalState } from "./ai-examiner-checked-copy-state.js";
 
 test("checked-copy rubric notes anchor only when localized evidence is available", () => {
   const draft = buildAIExaminerCheckedCopyDraft({
@@ -497,4 +497,15 @@ test("measured single-line rubric marks remain adjacent on closely spaced answer
   assert.ok(Math.abs(a.x-b.x)<.001);
   assert.ok(a.x>=.244&&a.x<.28);
   assert.ok(a.y+a.height+.008<=b.y);
+});
+
+test("text-only edits cannot clear a placement exception or opt in to page approval",()=>{
+ const existing={current:"POSITION_REVIEW_REQUIRED" as const,hasAnchor:true,anchorProvided:false};
+ assert.equal(checkedCopyPatchApprovalState(existing),"POSITION_REVIEW_REQUIRED");
+ assert.equal(checkedCopyPatchApprovalState({...existing,requested:"AI_DRAFT"}),"POSITION_REVIEW_REQUIRED");
+ assert.equal(checkedCopyPatchApprovalState({...existing,anchorProvided:true}),"AI_DRAFT");
+ assert.equal(checkedCopyPatchApprovalState({...existing,requested:"APPROVED"}),"APPROVED");
+ assert.equal(checkedCopyPatchApprovalState({...existing,hasAnchor:false,requested:"APPROVED"}),"POSITION_REVIEW_REQUIRED");
+ assert.equal(checkedCopyPatchApprovalState({...existing,hasAnchor:false,requested:"REJECTED"}),"REJECTED");
+ assert.equal(checkedCopyPatchApprovalState({...existing,current:"AI_DRAFT"}),"AI_DRAFT");
 });
