@@ -22,10 +22,14 @@ function pageAnnotationText(annotation:Annotation){
   const raw=annotation.content??"";
   if(annotation.type==="ERROR_LABEL")return "✕ Recheck solution";
   if(annotation.type!=="RUBRIC_NOTE")return raw;
-  const score=raw.match(/([+-]?\d+(?:\.\d+)?)\s*\/\s*(\d+(?:\.\d+)?)/);
+  // Only the generated grading fraction or a standalone legacy grade is a score.
+  const score=raw.match(/:\s*\+(\d+(?:\.\d+)?)\s*\/\s*(\d+(?:\.\d+)?)(?=\s*(?:—|$))/)??raw.match(/^\s*\+?(\d+(?:\.\d+)?)\s*\/\s*(\d+(?:\.\d+)?)\s*$/);
   if(!score)return raw;
-  const awarded=Number(score[1]),maximum=Number(score[2]),label=`${score[1]!.replace(/^\+/,"")}/${score[2]}`;
-  return awarded<=0?`✕ ${label}`:Number.isFinite(maximum)&&awarded>=maximum?`✓ ${label}`:label;
+  const awarded=Number(score[1]),maximum=Number(score[2]);
+  if(!Number.isFinite(awarded)||!Number.isFinite(maximum)||maximum<=0||awarded<0||awarded>maximum||
+    (annotation.marks!=null&&Math.abs(Number(annotation.marks)-awarded)>1e-8))return raw;
+  const label=`${score[1]}/${score[2]}`;
+  return awarded===0?`✕ ${label}`:awarded===maximum?`✓ ${label}`:label;
 }
 
 async function jsonRequest(url:string,init?:RequestInit){
