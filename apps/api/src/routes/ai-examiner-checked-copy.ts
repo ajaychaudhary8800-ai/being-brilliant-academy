@@ -107,6 +107,8 @@ function canonicalAnnotations(revision: Awaited<ReturnType<typeof revisionForMan
     anchor:annotation.anchor?{
       pageNumber:annotation.anchor.pageNumber,x:Number(annotation.anchor.x),y:Number(annotation.anchor.y),
       width:Number(annotation.anchor.width),height:Number(annotation.anchor.height),rotation:Number(annotation.anchor.rotation),
+      placementConfidence:annotation.anchor.placementConfidence==null?null:Number(annotation.anchor.placementConfidence),
+      evidenceText:annotation.anchor.evidenceText,
     }:null,
   }));
 }
