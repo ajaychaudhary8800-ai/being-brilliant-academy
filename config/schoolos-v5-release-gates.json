@@ -2,7 +2,7 @@
   "schemaVersion": 1,
   "product": "Adhyay SchoolOS",
   "version": "5.0",
-  "releaseCandidateSha": "5ec8609c987f49df27ac20679df50acb95e99f93",
+  "releaseCandidateSha": "20eae9726df2d6d947eae896edd5f67e6c330e55",
   "declaredStatus": "HOLD",
   "gates": [
     {
@@ -10,14 +10,14 @@
       "name": "Consolidated V5 branch dependency review and release-candidate commit",
       "status": "PENDING",
       "evidence": [],
-      "nextAction": "Review exact deployed source/build evidence; #364 merged, exact CI passed and staging labels match. Independent or owner-accountable source provenance acceptance still needed."
+      "nextAction": "Review pinned #385 staging merge and exact runtime API/Web source labels/digests; deployment owner-reported successful, live digital checked-copy behavior observed. Owner-accountable provenance acceptance remains needed."
     },
     {
       "id": "release_candidate_ci",
       "name": "Full build, PostgreSQL regression, container provenance and release-candidate CI",
       "status": "PENDING",
       "evidence": [],
-      "nextAction": "CI 48860835538 verify and containers PASS; four specialized workflows skipped. Review exact candidate CI and applicability of missing runs; retain attributable source/image evidence."
+      "nextAction": "PR #385 head bafe70daab8be906b7f69c807ea4e4f191dffd09 CI 49986537673 verify/containers PASS, including mandatory PDF raster and PostgreSQL tests; merge base unchanged. Specialized workflows skipped, no exact merge-push run observed. Assess applicability and retain attributable source/image evidence."
     },
     {
       "id": "staging_migration_restore",
@@ -38,7 +38,7 @@
       "name": "Real staging AI Examiner and LiveKit usage, billing, failure and proof reconciliation",
       "status": "PENDING",
       "evidence": [],
-      "nextAction": "Primary AI runtime parity PASS; actual evaluation pending; retrieve prior LiveKit evidence and reconcile scope. Proposed defer secondary verifier, runner and paid metering; no gate waiver without approved policy."
+      "nextAction": "Actual synthetic V3 PDF evaluation 4/5 and post-#385 digital draft PDF visual acceptance with zero placement exceptions; human approval gate retained. Handwritten V2 submission blocked by immutable DOCX question paper; new PDF-paper assessment, approved-copy student access, calibration benchmark and LiveKit/paid scope reconciliation pending."
     },
     {
       "id": "security_privacy_tenant_qa",
