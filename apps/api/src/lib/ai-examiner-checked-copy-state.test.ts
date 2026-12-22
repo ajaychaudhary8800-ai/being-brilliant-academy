@@ -504,7 +504,11 @@ test("text-only edits cannot clear a placement exception or opt in to page appro
  assert.equal(checkedCopyPatchApprovalState(existing),"POSITION_REVIEW_REQUIRED");
  assert.equal(checkedCopyPatchApprovalState({...existing,requested:"AI_DRAFT"}),"POSITION_REVIEW_REQUIRED");
  assert.equal(checkedCopyPatchApprovalState({...existing,anchorProvided:true}),"AI_DRAFT");
- assert.equal(checkedCopyPatchApprovalState({...existing,requested:"APPROVED"}),"APPROVED");
+ assert.equal(checkedCopyPatchApprovalState({...existing,requested:"APPROVED"}),"POSITION_REVIEW_REQUIRED");
+ assert.equal(checkedCopyPatchApprovalState({...existing,requested:"APPROVED",sourceMatched:true}),"APPROVED");
+ assert.equal(checkedCopyPatchApprovalState({...existing,requested:"APPROVED",anchorProvided:true}),"AI_DRAFT");
+ assert.equal(checkedCopyPatchApprovalState({...existing,current:"APPROVED",anchorProvided:true}),"AI_DRAFT");
+ assert.equal(checkedCopyPatchApprovalState({...existing,current:"AI_DRAFT",requested:"APPROVED"}),"APPROVED");
  assert.equal(checkedCopyPatchApprovalState({...existing,hasAnchor:false,requested:"APPROVED"}),"POSITION_REVIEW_REQUIRED");
  assert.equal(checkedCopyPatchApprovalState({...existing,hasAnchor:false,requested:"REJECTED"}),"REJECTED");
  assert.equal(checkedCopyPatchApprovalState({...existing,current:"AI_DRAFT"}),"AI_DRAFT");
