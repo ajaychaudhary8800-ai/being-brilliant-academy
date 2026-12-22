@@ -4,7 +4,7 @@ import { execFileSync } from "node:child_process";
 import { mkdtempSync, writeFileSync, readFileSync, rmSync } from "node:fs";
 import os from "node:os";
 import path from "node:path";
-import { renderAIExaminerCheckedCopy, type CheckedCopyInput } from "./ai-examiner-checked-copy.js";
+import { checkedCopyDisplayText, renderAIExaminerCheckedCopy, type CheckedCopyInput } from "./ai-examiner-checked-copy.js";
 
 function twoPageFixture() {
   const content="0 0 0 rg 40 300 80 12 re f";
@@ -31,7 +31,7 @@ const base:CheckedCopyInput={
  annotations:[
   {type:"TICK",approvalState:"APPROVED",anchor:{pageNumber:1,x:.5,y:.2,width:.05,height:.05}},
   {type:"CROSS",approvalState:"APPROVED",anchor:{pageNumber:2,x:.7,y:.4,width:.05,height:.05}},
-  {type:"TICK",approvalState:"POSITION_REVIEW_REQUIRED",anchor:{pageNumber:2,x:.2,y:.5,width:.05,height:.05}},
+  {type:"TICK",approvalState:"POSITION_REVIEW_REQUIRED",anchor:{pageNumber:2,x:.2,y:.5,width:.05,height:.05,placementConfidence:.92,evidenceText:"Measured answer line"}},
  ]
 };
 
@@ -73,9 +73,11 @@ test("draft PDF displays positioned proposals and comments; approved PDF exclude
  const annotations:NonNullable<CheckedCopyInput["annotations"]>=[
   ...base.annotations!,
   {type:"TEXT_COMMENT",content:"Correct this step",approvalState:"AI_DRAFT",anchor:{pageNumber:1,x:.30,y:.40,width:.32,height:.08}},
-  {type:"RUBRIC_NOTE",content:"1/2",approvalState:"AI_DRAFT",anchor:{pageNumber:1,x:.30,y:.55,width:.09,height:.024}},
+  {type:"RUBRIC_NOTE",content:"Correct division: x = 15/3: +1/1 — correct step",marks:1,approvalState:"AI_DRAFT",anchor:{pageNumber:1,x:.30,y:.55,width:.09,height:.024}},
   {type:"CROSS",approvalState:"REJECTED",anchor:{pageNumber:1,x:.75,y:.70,width:.05,height:.05}},
   {type:"TEXT_COMMENT",content:"Unplaced",approvalState:"POSITION_REVIEW_REQUIRED",anchor:null},
+  {type:"CROSS",approvalState:"POSITION_REVIEW_REQUIRED",anchor:{pageNumber:1,x:.75,y:.50,width:.05,height:.05,placementConfidence:.68,evidenceText:"Provider guessed location"}},
+  {type:"TICK",approvalState:"POSITION_REVIEW_REQUIRED",anchor:{pageNumber:2,x:.75,y:.15,width:.05,height:.05,placementConfidence:.92,evidenceText:""}},
   {type:"TICK",approvalState:"AI_DRAFT",anchor:null},
  ];
  const original=JSON.stringify(annotations);
@@ -112,9 +114,21 @@ test("draft PDF displays positioned proposals and comments; approved PDF exclude
 
 test("draft preview validates positioned proposals while final render ignores them",{skip:!toolsAvailable},async()=>{
  const annotations:NonNullable<CheckedCopyInput["annotations"]>=[
-  {type:"CROSS",approvalState:"POSITION_REVIEW_REQUIRED",anchor:{pageNumber:3,x:.2,y:.2,width:.05,height:.05}},
+  {type:"CROSS",approvalState:"POSITION_REVIEW_REQUIRED",anchor:{pageNumber:3,x:.2,y:.2,width:.05,height:.05,placementConfidence:.92,evidenceText:"Measured answer line"}},
  ];
  await assert.rejects(renderAIExaminerCheckedCopy({...base,annotations,renderLabel:"Draft Preview"}),/invalid page or bounds/);
  const approved=await renderAIExaminerCheckedCopy({...base,annotations,renderLabel:"Approved"});
  assert.equal(approved.exactHintCount,0);
+});
+
+test("rubric marks never use an equation fraction from the criterion or rationale",()=>{
+ const label=(content:string,marks?:number)=>checkedCopyDisplayText({type:"RUBRIC_NOTE",content,marks,approvalState:"AI_DRAFT"});
+ assert.equal(label("Correct division: x = 15/3: +1/1 — correct step",1),"✓ 1/1");
+ assert.equal(label("Incorrect result: x = 15/3: +0/1 — 6 instead of 5",0),"✕ 0/1");
+ assert.equal(label("Partial: +0.5/1 — x = 15/3",.5),"0.5/1");
+ assert.equal(label("1/2",1),"1/2");
+ assert.equal(label("2/2",2),"✓ 2/2");
+ assert.equal(label("Evidence: x = 15/3"),"Evidence: x = 15/3");
+ assert.equal(label("Wrong grade: +3/1",3),"Wrong grade: +3/1");
+ assert.equal(label("Conflicting grade: +1/1",0),"Conflicting grade: +1/1");
 });

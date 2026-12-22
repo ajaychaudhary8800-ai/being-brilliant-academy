@@ -16,6 +16,7 @@ import {
   requiresHumanCheckedCopyPlacement,
   CHECKED_COPY_AUTO_APPROVE_PLACEMENT_CONFIDENCE,
   checkedCopyAnchorSchema,
+  checkedCopyPatchApprovalState,
   checkedCopyAnnotationTypeSchema,
   checkedCopyVectorDataSchema,
   sha256Buffer,
@@ -107,6 +108,8 @@ function canonicalAnnotations(revision: Awaited<ReturnType<typeof revisionForMan
     anchor:annotation.anchor?{
       pageNumber:annotation.anchor.pageNumber,x:Number(annotation.anchor.x),y:Number(annotation.anchor.y),
       width:Number(annotation.anchor.width),height:Number(annotation.anchor.height),rotation:Number(annotation.anchor.rotation),
+      placementConfidence:annotation.anchor.placementConfidence==null?null:Number(annotation.anchor.placementConfidence),
+      evidenceText:annotation.anchor.evidenceText,
     }:null,
   }));
 }
@@ -332,10 +335,7 @@ router.patch("/checked-copy/revisions/:revisionId/annotations/:annotationId",asy
   if(body.type&&["QUESTION_SCORE","PAGE_SCORE","TOTAL_SCORE"].includes(body.type)) throw new AppError(422,"AI_CHECKED_COPY_SCORE_MANAGED","Only grading workflow can create score annotations");
   const anchorProvided=Object.prototype.hasOwnProperty.call(body,"anchor"), requestedState=body.approvalState;
   const hasAnchor=anchorProvided?Boolean(body.anchor):Boolean(current.anchor);
-  const state=requestedState==="REJECTED"?AIExaminerAnnotationApprovalState.REJECTED:
-    !hasAnchor?AIExaminerAnnotationApprovalState.POSITION_REVIEW_REQUIRED:
-    requestedState?requestedState as AIExaminerAnnotationApprovalState:
-    current.approvalState===AIExaminerAnnotationApprovalState.POSITION_REVIEW_REQUIRED?AIExaminerAnnotationApprovalState.AI_DRAFT:current.approvalState;
+  const state=checkedCopyPatchApprovalState({current:current.approvalState,requested:requestedState,hasAnchor,anchorProvided});
   if(state===AIExaminerAnnotationApprovalState.APPROVED&&!hasAnchor) throw new AppError(422,"AI_CHECKED_COPY_POSITION_REQUIRED","Approve an annotation only after placing it on the relevant answer-sheet region");
   const updated=await prisma.$transaction(async tx=>{
     if(anchorProvided){

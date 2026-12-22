@@ -35,6 +35,23 @@ export function requiresHumanCheckedCopyPlacement(type: AIExaminerAnnotationType
   return type !== "TOTAL_SCORE";
 }
 
+
+// Editing annotation text is not evidence that the existing location is correct.
+// An explicit teacher approval remains a separate review decision.
+export function checkedCopyPatchApprovalState(input: {
+  current: AIExaminerAnnotationApprovalState;
+  requested?: AIExaminerAnnotationApprovalState;
+  hasAnchor: boolean;
+  anchorProvided: boolean;
+}): AIExaminerAnnotationApprovalState {
+  if (input.requested==="REJECTED") return "REJECTED";
+  if (!input.hasAnchor) return "POSITION_REVIEW_REQUIRED";
+  if (input.requested==="APPROVED" || input.requested==="POSITION_REVIEW_REQUIRED") return input.requested;
+  if (input.current==="POSITION_REVIEW_REQUIRED" && !input.anchorProvided) return "POSITION_REVIEW_REQUIRED";
+  if (input.requested) return input.requested;
+  return input.current==="POSITION_REVIEW_REQUIRED" ? "AI_DRAFT" : input.current;
+}
+
 function placementState(anchor: z.infer<typeof checkedCopyAnchorSchema> | null) {
   const confidence = anchor?.placementConfidence ?? 0;
   return anchor && confidence >= CHECKED_COPY_AUTO_APPROVE_PLACEMENT_CONFIDENCE
