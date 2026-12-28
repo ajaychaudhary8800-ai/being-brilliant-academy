@@ -2,7 +2,7 @@
   "schemaVersion": 1,
   "product": "Adhyay SchoolOS",
   "version": "5.0",
-  "releaseCandidateSha": "5ec8609c987f49df27ac20679df50acb95e99f93",
+  "releaseCandidateSha": "0dfe873e7e41aaee09d76fed5eff34666618ff02",
   "declaredStatus": "HOLD",
   "gates": [
     {
@@ -10,70 +10,70 @@
       "name": "Consolidated V5 branch dependency review and release-candidate commit",
       "status": "PENDING",
       "evidence": [],
-      "nextAction": "Review exact deployed source/build evidence; #364 merged, exact CI passed and staging labels match. Independent or owner-accountable source provenance acceptance still needed."
+      "nextAction": "Freeze current staging merge 0dfe873e7e41aaee09d76fed5eff34666618ff02 (#397). The tested PR head and merge have the same four changed paths and identical Git blob SHA values relative to af59f4b60d8d0f7bfc772d37b419520476af66e3. Owner-reported deployment and live checked-copy review corroborate functionality; verify exact running API/Web image revision labels, immutable image digests and retained build provenance before accountable acceptance."
     },
     {
       "id": "release_candidate_ci",
       "name": "Full build, PostgreSQL regression, container provenance and release-candidate CI",
       "status": "PENDING",
       "evidence": [],
-      "nextAction": "CI 48860835538 verify and containers PASS; four specialized workflows skipped. Review exact candidate CI and applicability of missing runs; retain attributable source/image evidence."
+      "nextAction": "PR #397 exact head c0cc1bb593ddf71d944d70dc09349d100337183d CI 51033801667 verify/containers PASS, including checked-copy raster geometry, PostgreSQL, browser imports, container boot and restore. Changed-file blob parity to pinned merge confirmed. Three specialized workflows and prior-source startup comparison skipped; document applicability and run only remaining relevant acceptance. Exact merged SHA push run not observed."
     },
     {
       "id": "staging_migration_restore",
       "name": "Staging upgrade, backup, migration and disaster recovery rehearsal",
       "status": "PENDING",
       "evidence": [],
-      "nextAction": "Migration exit 0, six healthy services; prior actual limited isolated checkpoint application boot and R2 independent reader byte parity #292. Reconcile full recovery scope, off-device payment key custody, signed acceptance."
+      "nextAction": "Reuse 13 Dec migration/health/volume acceptance and prior isolated DB/files restore, Vault AES-GCM verification, local checkpoint application boot, R2 signed-byte custody, encrypted USB payment-key byte parity and operator-reported recording retrieval/playback (#292). Verify current-candidate staging identity, production data/volume mapping and compatible rollback pair; close R2 retrieval-to-execution, historical media reference, Vault recoverable key custody, independent-device payment-key restore, Redis scope and RPO/RTO acceptance before production."
     },
     {
       "id": "subscription_payment_qa",
       "name": "Verified signed-quote subscription and Razorpay TEST payment lifecycle",
       "status": "PENDING",
       "evidence": [],
-      "nextAction": "Institution TEST credentials verified; runtime encryption parity PASS. Obtain actual provider-to-ledger lifecycle evidence, including prior applicable V4 evidence with delta review. No live collection."
+      "nextAction": "Existing institution TEST credential/webhook setup and payment encryption parity, synthetic invoice/payment/refund tests retained. For initial restricted core ERP/LMS scope keep all live collection and automated billing disabled. Obtain explicit scoped owner/finance disposition and runtime denial evidence for deferred provider features; actual provider-to-ledger TEST lifecycle remains required before enabling online collection. No gate waiver by configuration alone."
     },
     {
       "id": "ai_video_provider_qa",
       "name": "Real staging AI Examiner and LiveKit usage, billing, failure and proof reconciliation",
       "status": "PENDING",
       "evidence": [],
-      "nextAction": "Primary AI runtime parity PASS; actual evaluation pending; retrieve prior LiveKit evidence and reconcile scope. Proposed defer secondary verifier, runner and paid metering; no gate waiver without approved policy."
+      "nextAction": "Synthetic V3 digital grading 4/5 and draft PDF accepted; V4 handwritten grading 4/5 with manual browser repositioning of 10 marks, 0 placement exceptions after reload and visually verified draft PDF on 28 Dec. Teacher approval, final PDF/student access, automatic handwritten positioning and benchmark remain unaccepted. Reuse prior LiveKit recording/playback evidence. For restricted core launch verify AI execution and paid video admission/settlement disabled; do not claim provider feature acceptance or waive gate."
     },
     {
       "id": "security_privacy_tenant_qa",
       "name": "Multi-tenant security, authorization, privacy and load testing",
       "status": "PENDING",
       "evidence": [],
-      "nextAction": "13 Dec consolidated runtime security PASS, #293 historical DB/Redis credential invalidation PASS, targeted current image history screening zero matches. Obtain archive retention/audience disposition, source provenance, privacy/tenant/load evidence and signed owner-led assessment/applicability records."
+      "nextAction": "13 Dec enumerated runtime isolation PASS, #293 historical PostgreSQL/Redis credential invalidation and temporary access cleanup operator-confirmed, and 14 Dec owner approved restricted archive retention/AI-assisted review scope. Latest candidate CI security regression and image history checks PASS. Verify current runtime identity/secret isolation delta; preserve restricted original assessment, residual-risk and audit-applicability decisions, tenant/privacy/load evidence. Owner-led review is not independent certification."
     },
     {
       "id": "customer_uat",
       "name": "Signed realistic customer UAT and operational onboarding",
       "status": "PENDING",
       "evidence": [],
-      "nextAction": "BBA workspace identified, admin dashboard access and module visibility observed; actual role-specific institutional workflow outcomes and signed related-party waiver/acceptance pending."
+      "nextAction": "Reuse BBA 13 Dec authenticated 14-read-plus-unauthenticated-denial/logout acceptance and synthetic role/tenant/attendance integration evidence #368–371. Complete only missing realistic institutional core write/role workflow evidence using authorized synthetic records and cleanup; capture BBA related-party disclosure, observed scenario evidence, signed institutional acceptance and waiver."
     },
     {
       "id": "operational_support",
       "name": "Production operations, monitoring, incident response and recovery",
       "status": "PENDING",
       "evidence": [],
-      "nextAction": "Reuse prior backup and monitoring evidence; document backup responder, failure/recovery alert receipt, incident #240 disposition and recovery scope."
+      "nextAction": "Reuse retained backup, restore and monitoring proof; owner confirms HetrixTools UP/DOWN notifications and is sole responder with zero added budget. Record actual monitor artifacts if accessible, #240 residual disposition, approved single-operator support limits/escalation, downtime window and recovery/rollback handoff. Do not imply 24/7 human coverage."
     },
     {
       "id": "commercial_legal_finance",
       "name": "Approved service pricing, billable metrics, contract, privacy and tax policy",
       "status": "PENDING",
       "evidence": [],
-      "nextAction": "Owner-reported Madhuri approval in principle; preserve attributable dated A-E decisions and provider ledger evidence, confirm applicable legal/tax requirements."
+      "nextAction": "Retain owner-approved A–G scope, aligned ratebook and Madhuri's owner-reported approval in principle. Restricted initial core scope has no paid video or live online collection. Preserve dated attributable A–E decision records, contract/privacy/tax applicability and explicitly reviewed deferred-provider scope; actual provider-to-ledger finance evidence required before paid provider activation. No repeated policy approval or external sale inferred."
     },
     {
       "id": "production_owner_approval",
       "name": "Final signed owner authorization to promote V5 to production",
       "status": "PENDING",
       "evidence": [],
-      "nextAction": "HOLD until gates 1-9 verified, exact candidate readiness validator passes and distinct owner production GO with controlled cutover."
+      "nextAction": "HOLD: freeze exact source and verify deployed image parity, core-only production runtime restrictions, gates 1–9 evidence and controlled migration/rollback. Require unchanged pnpm v5:release:require-ready to pass with ten attributable verified gates and a separate explicit written production GO. Do not merge into or modify frozen V4/main or deploy production without authorization."
     }
   ]
 }
