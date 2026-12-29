@@ -105,6 +105,9 @@ export const environmentSchema = z.object({
   // LiveKit/LMS recording and playback are deliberately not restricted here.
   if (value.SCHOOLOS_RESTRICTED_CORE_LAUNCH) {
     const forbidden = [
+      // The legacy LMS tutor/question generator has its own paid provider.
+      // Keep AI_MODEL allowed: its default is harmless without URL/key.
+      "AI_PROVIDER_URL", "AI_API_KEY",
       "AI_EXAMINER_PROVIDER_URL", "AI_EXAMINER_API_KEY", "AI_EXAMINER_MODEL",
       "AI_EXAMINER_SECOND_PASS_PROVIDER_URL", "AI_EXAMINER_SECOND_PASS_API_KEY", "AI_EXAMINER_SECOND_PASS_MODEL",
       "AI_EXAMINER_CODE_RUNNER_URL", "AI_EXAMINER_CODE_RUNNER_TOKEN",
