@@ -13,6 +13,8 @@ test("restricted core accepts ordinary LiveKit and rejects forbidden activation"
   const allowed = { ...base, LIVEKIT_URL: "wss://example.invalid", LIVEKIT_API_KEY: "synthetic", LIVEKIT_API_SECRET: "synthetic" };
   assert.equal(environmentSchema.safeParse(allowed).success, true);
   const cases = {
+    AI_PROVIDER_URL: "https://example.invalid",
+    AI_API_KEY: "synthetic",
     AI_EXAMINER_PROVIDER_URL: "https://example.invalid",
     AI_EXAMINER_API_KEY: "synthetic",
     AI_EXAMINER_MODEL: "synthetic",
@@ -39,4 +41,19 @@ test("restricted core accepts ordinary LiveKit and rejects forbidden activation"
   }
   assert.equal(environmentSchema.safeParse({ ...allowed, SCHOOLOS_RESTRICTED_CORE_LAUNCH: "false", RAZORPAY_MODE: "live" }).success, true);
   assert.equal(environmentSchema.safeParse({ ...allowed, SCHOOLOS_RESTRICTED_CORE_LAUNCH: "typo" }).success, false);
+});
+
+test("restricted core rejects the separate tutor/question-generation provider while ordinary mode retains it", () => {
+  const provider = { AI_PROVIDER_URL: "https://example.invalid", AI_API_KEY: "synthetic", AI_MODEL: "synthetic-tutor" };
+  const denied = environmentSchema.safeParse({ ...base, ...provider });
+  assert.equal(denied.success, false);
+  if (!denied.success) {
+    for (const key of ["AI_PROVIDER_URL", "AI_API_KEY"]) {
+      assert.ok(denied.error.issues.some(issue => issue.path[0] === key && /restricted core launch/.test(issue.message)), key);
+    }
+  }
+  const disabled = environmentSchema.safeParse({ ...base, AI_PROVIDER_URL: "", AI_API_KEY: "", AI_MODEL: "learning-assistant" });
+  assert.equal(disabled.success, true);
+  const ordinary = environmentSchema.safeParse({ ...base, ...provider, SCHOOLOS_RESTRICTED_CORE_LAUNCH: "false" });
+  assert.equal(ordinary.success, true);
 });
