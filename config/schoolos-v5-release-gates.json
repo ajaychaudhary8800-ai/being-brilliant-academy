@@ -2,7 +2,7 @@
   "schemaVersion": 1,
   "product": "Adhyay SchoolOS",
   "version": "5.0",
-  "releaseCandidateSha": "0dfe873e7e41aaee09d76fed5eff34666618ff02",
+  "releaseCandidateSha": "7ff227f9413ee349eb711dd36272eeef61e3b6a7",
   "declaredStatus": "HOLD",
   "gates": [
     {
@@ -10,42 +10,42 @@
       "name": "Consolidated V5 branch dependency review and release-candidate commit",
       "status": "PENDING",
       "evidence": [],
-      "nextAction": "Freeze current staging merge 0dfe873e7e41aaee09d76fed5eff34666618ff02 (#397). The tested PR head and merge have the same four changed paths and identical Git blob SHA values relative to af59f4b60d8d0f7bfc772d37b419520476af66e3. Owner-reported deployment and live checked-copy review corroborate functionality; verify exact running API/Web image revision labels, immutable image digests and retained build provenance before accountable acceptance."
+      "nextAction": "Freeze application candidate 7ff227f9413ee349eb711dd36272eeef61e3b6a7 (#401) on the consolidated staging branch. PR head 2635c1fc6597dd3c34a3d420911b904a858304a1 and squash merge have identical config/test blobs and exactly two changed paths relative to 8d9833452e1875b6f5f724c09477d5ec75e612ef. Owner-reported 30 Dec exact API/Web revision labels, image IDs, and six healthy services accepted (#258 comment 8209559497). Preserve immutable image/build provenance and accountable integration evidence; subsequent manifest-only changes do not replace the application pin."
     },
     {
       "id": "release_candidate_ci",
       "name": "Full build, PostgreSQL regression, container provenance and release-candidate CI",
       "status": "PENDING",
       "evidence": [],
-      "nextAction": "PR #397 exact head c0cc1bb593ddf71d944d70dc09349d100337183d CI 51033801667 verify/containers PASS, including checked-copy raster geometry, PostgreSQL, browser imports, container boot and restore. Changed-file blob parity to pinned merge confirmed. Three specialized workflows and prior-source startup comparison skipped; document applicability and run only remaining relevant acceptance. Exact merged SHA push run not observed."
+      "nextAction": "#401 exact PR head 2635c1fc6597dd3c34a3d420911b904a858304a1 CI 52481120367 verify/containers PASS, including core/API/Web builds, PostgreSQL, checked-copy geometry, browser tests, startup and isolated synthetic restore. Three specialized workflows and prior-source startup comparison skipped; document applicability rather than claiming execution. Merge changed-file blob parity and exact deployed API/Web revision checks PASS; isolated image config smoke 20/20 forbidden settings rejected (#258 comment 8209559497). Preserve exact-head artifacts and accountable CI acceptance; verify only remaining applicable checks."
     },
     {
       "id": "staging_migration_restore",
       "name": "Staging upgrade, backup, migration and disaster recovery rehearsal",
       "status": "PENDING",
       "evidence": [],
-      "nextAction": "Reuse 13 Dec migration/health/volume acceptance and prior isolated DB/files restore, Vault AES-GCM verification, local checkpoint application boot, R2 signed-byte custody, encrypted USB payment-key byte parity and operator-reported recording retrieval/playback (#292). Verify current-candidate staging identity, production data/volume mapping and compatible rollback pair; close R2 retrieval-to-execution, historical media reference, Vault recoverable key custody, independent-device payment-key restore, Redis scope and RPO/RTO acceptance before production."
+      "nextAction": "Reuse 28 Dec checkpoint 20261228T020001Z local and R2 full-byte parity, isolated PostgreSQL restore (115 applied/0 unresolved migrations; 336 tables), embedded document inventory and referenced recording full readback; no independent recording backup copy. 29 Dec original Vault key encrypted USB local decrypt/readback and payment-key custody evidence retained; independent-device recovery and current Vault-key continuity not retested. Current candidate staging identity/health PASS. Complete actual production data/volume mapping, rollback compatibility and retrieval-to-execution disposition, fresh production checkpoint, Redis scope and RPO/RTO acceptance; retain all original evidence."
     },
     {
       "id": "subscription_payment_qa",
       "name": "Verified signed-quote subscription and Razorpay TEST payment lifecycle",
       "status": "PENDING",
       "evidence": [],
-      "nextAction": "Existing institution TEST credential/webhook setup and payment encryption parity, synthetic invoice/payment/refund tests retained. For initial restricted core ERP/LMS scope keep all live collection and automated billing disabled. Obtain explicit scoped owner/finance disposition and runtime denial evidence for deferred provider features; actual provider-to-ledger TEST lifecycle remains required before enabling online collection. No gate waiver by configuration alone."
+      "nextAction": "Existing institution TEST credential/webhook setup, payment encryption parity and synthetic invoice/payment/refund tests retained. #401 exact deployed-image restricted configuration rejects forbidden payment/provider settings in isolated smoke. For restricted initial core ERP/LMS, keep live collection and automated billing disabled; obtain attributable owner/finance scope disposition and actual restricted-runtime denial acceptance. Actual provider-to-ledger TEST lifecycle required before enabling online collection. No gate waiver by configuration alone."
     },
     {
       "id": "ai_video_provider_qa",
       "name": "Real staging AI Examiner and LiveKit usage, billing, failure and proof reconciliation",
       "status": "PENDING",
       "evidence": [],
-      "nextAction": "Synthetic V3 digital grading 4/5 and draft PDF accepted; V4 handwritten grading 4/5 with manual browser repositioning of 10 marks, 0 placement exceptions after reload and visually verified draft PDF on 28 Dec. Teacher approval, final PDF/student access, automatic handwritten positioning and benchmark remain unaccepted. Reuse prior LiveKit recording/playback evidence. For restricted core launch verify AI execution and paid video admission/settlement disabled; do not claim provider feature acceptance or waive gate."
+      "nextAction": "Synthetic V3 digital grading 4/5 and draft PDF accepted; V4 handwritten grading 4/5 with manual repositioning, 0 exceptions and draft PDF visual verification on 28 Dec. Automatic handwritten positioning, final student PDF and benchmark remain unaccepted. Prior LiveKit recording/playback retained. #401 deployed-image config smoke rejects general AI and other forbidden provider settings, accepts ordinary LiveKit configuration; no provider calls or production restricted profile activated. Verify restricted-runtime denial of AI and paid video admission/settlement and record accountable deferred-feature scope; do not claim provider acceptance or waive gate."
     },
     {
       "id": "security_privacy_tenant_qa",
       "name": "Multi-tenant security, authorization, privacy and load testing",
       "status": "PENDING",
       "evidence": [],
-      "nextAction": "13 Dec enumerated runtime isolation PASS, #293 historical PostgreSQL/Redis credential invalidation and temporary access cleanup operator-confirmed, and 14 Dec owner approved restricted archive retention/AI-assisted review scope. Latest candidate CI security regression and image history checks PASS. Verify current runtime identity/secret isolation delta; preserve restricted original assessment, residual-risk and audit-applicability decisions, tenant/privacy/load evidence. Owner-led review is not independent certification."
+      "nextAction": "Retain 13 Dec runtime isolation, #293 credential invalidation and cleanup, 14 Dec owner-led scope and restricted archival retention, prior security regressions, #401 config enforcement CI and deployed-image smoke. Current staging identity PASS; no production profile activation. Obtain accountable current-candidate runtime isolation/secret-control delta and restricted original assessment, audit-applicability/residual-risk decision and tenant/privacy/load evidence. Owner-led review is not independent certification."
     },
     {
       "id": "customer_uat",
@@ -73,7 +73,7 @@
       "name": "Final signed owner authorization to promote V5 to production",
       "status": "PENDING",
       "evidence": [],
-      "nextAction": "HOLD: freeze exact source and verify deployed image parity, core-only production runtime restrictions, gates 1–9 evidence and controlled migration/rollback. Require unchanged pnpm v5:release:require-ready to pass with ten attributable verified gates and a separate explicit written production GO. Do not merge into or modify frozen V4/main or deploy production without authorization."
+      "nextAction": "HOLD: application pin 7ff227f9413ee349eb711dd36272eeef61e3b6a7; current staging identity, six services and isolated deployed-image restricted configuration smoke PASS (#258 comment 8209559497). Complete actual restricted production runtime controls, production mapping/backup/rollback and gates 1–9 attributable evidence. Require unchanged pnpm v5:release:require-ready PASS with ten verified gates and separate explicit written production GO. Do not change frozen V4/main or deploy production without authorization."
     }
   ]
 }
