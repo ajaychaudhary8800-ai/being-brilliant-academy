@@ -52,14 +52,24 @@ if [ "${SCHOOLOS_V5_RAZORPAY_ENV_FILE:-}" = "/run/secrets/schoolos-v5-razorpay-a
 fi
 
 
-# The V5-only API receives private classroom and recording provider settings
+# The V5-only API receives private classroom and optional recording settings
 # from a dedicated bind mount. Never source/eval the file: allowlist literals.
-if [ "${SCHOOLOS_V5_LIVEKIT_ENV_FILE:-}" = "/run/secrets/schoolos-v5-livekit-api.env" ]; then
+# Native classrooms do not require recording storage.
+if [ -n "${SCHOOLOS_V5_LIVEKIT_ENV_FILE:-}" ]; then
+  if [ "$SCHOOLOS_V5_LIVEKIT_ENV_FILE" != "/run/secrets/schoolos-v5-livekit-api.env" ]; then
+    echo "Invalid V5 media credential file path" >&2
+    exit 1
+  fi
   media_file="$SCHOOLOS_V5_LIVEKIT_ENV_FILE"
   if [ ! -f "$media_file" ] || [ ! -r "$media_file" ]; then
     echo "V5 API media credential file missing/unreadable" >&2
     exit 1
   fi
+  # The protected file is authoritative, including absent recording settings.
+  # Do not revive recording with an obsolete ambient value.
+  unset LIVEKIT_URL LIVEKIT_API_KEY LIVEKIT_API_SECRET LIVEKIT_RECORDING_PREFIX \
+    LIVEKIT_RECORDING_S3_REGION LIVEKIT_RECORDING_S3_BUCKET LIVEKIT_RECORDING_S3_ENDPOINT \
+    LIVEKIT_RECORDING_S3_ACCESS_KEY_ID LIVEKIT_RECORDING_S3_SECRET_ACCESS_KEY
   seen_media=" "
   while IFS= read -r entry || [ -n "$entry" ]; do
     case "$entry" in
@@ -87,15 +97,27 @@ if [ "${SCHOOLOS_V5_LIVEKIT_ENV_FILE:-}" = "/run/secrets/schoolos-v5-livekit-api
       *) echo "Invalid V5 media credential file entry" >&2; exit 1 ;;
     esac
   done < "$media_file"
-  for required in LIVEKIT_URL LIVEKIT_API_KEY LIVEKIT_API_SECRET \
-    LIVEKIT_RECORDING_S3_BUCKET LIVEKIT_RECORDING_S3_ENDPOINT \
-    LIVEKIT_RECORDING_S3_ACCESS_KEY_ID LIVEKIT_RECORDING_S3_SECRET_ACCESS_KEY; do
+  for required in LIVEKIT_URL LIVEKIT_API_KEY LIVEKIT_API_SECRET; do
     case " $seen_media " in
       *" $required "*) ;;
       *) echo "V5 media credential file incomplete" >&2; exit 1 ;;
     esac
   done
-  unset media_file seen_media entry key value required
+  # Provision recording only as a complete endpoint/region/bucket/key group.
+  # A prefix alone does not configure storage and is safe for native rooms.
+  recording_present=0
+  for required in LIVEKIT_RECORDING_S3_REGION LIVEKIT_RECORDING_S3_BUCKET \
+    LIVEKIT_RECORDING_S3_ENDPOINT LIVEKIT_RECORDING_S3_ACCESS_KEY_ID \
+    LIVEKIT_RECORDING_S3_SECRET_ACCESS_KEY; do
+    case " $seen_media " in
+      *" $required "*) recording_present=$((recording_present + 1)) ;;
+    esac
+  done
+  if [ "$recording_present" -ne 0 ] && [ "$recording_present" -ne 5 ]; then
+    echo "V5 recording credential group incomplete" >&2
+    exit 1
+  fi
+  unset media_file seen_media entry key value required recording_present
 fi
 
 
@@ -133,7 +155,7 @@ if [ -n "${SCHOOLOS_V5_APP_ENV_FILE:-}" ]; then
   while IFS= read -r entry || [ -n "$entry" ]; do
     case "$entry" in
       ""|\#*) continue ;;
-      JWT_ACCESS_SECRET=*|JWT_REFRESH_SECRET=*|SMTP_PASSWORD=*|COMMERCIAL_DOCUMENT_ENCRYPTION_KEY=*|\
+      JWT_ACCESS_SECRET=*|JWT_REFRESH_SECRET=*|SMTP_PASSWORD=*|COMMERCIAL_DOCUMENT_ENCRYPTION_KEY=*|METRICS_TOKEN=*|\
       AI_EXAMINER_PROVIDER_URL=*|AI_EXAMINER_API_KEY=*|AI_EXAMINER_MODEL=*|\
       AI_EXAMINER_SECOND_PASS_PROVIDER_URL=*|AI_EXAMINER_SECOND_PASS_API_KEY=*|AI_EXAMINER_SECOND_PASS_MODEL=*|\
       AI_EXAMINER_CODE_RUNNER_URL=*|AI_EXAMINER_CODE_RUNNER_TOKEN=*|PAYMENT_CREDENTIAL_ENCRYPTION_KEY=*)
