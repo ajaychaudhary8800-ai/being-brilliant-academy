@@ -21,3 +21,21 @@ test("PostgreSQL refuses tampering with immutable provider event evidence",async
  assert.match(migration,/SCHOOLOS_LIVEKIT_EVIDENCE_IMMUTABLE/);
  assert.match(migration,/SCHOOLOS_LIVEKIT_PARTICIPANT_MISMATCH/);
 });
+
+test("signed callback reaches provider verification before broad platform session guards",async()=>{
+ const app=await get("../server.ts"),route=await get("./schoolos-livekit-evidence.ts");
+ const early='app.use("/api/v1", onlyPaths(["/platform/schoolos/livekit/webhook"], schoolOSLiveKitEvidence));';
+ const organizations='app.use("/api/v1", onlyPaths(["/platform", "/organization"], organizations));';
+ const features='app.use("/api/v1", onlyPaths(["/platform/schoolos"], schoolOSFeatures));';
+ const review='app.use("/api/v1",onlyPaths(["/platform/schoolos/video-evidence","/platform/schoolos/video-reviews","/platform/schoolos/video-zero-release"],schoolOSLiveKitEvidence));';
+ for(const mount of [early,organizations,features,review])assert.ok(app.includes(mount),mount);
+ assert.ok(app.indexOf('express.raw({type:"application/webhook+json",limit:"64kb"})')<app.indexOf(early));
+ assert.ok(app.indexOf(early)<app.indexOf(organizations));
+ assert.ok(app.indexOf(early)<app.indexOf(features));
+ assert.ok(app.indexOf(review)>app.indexOf(organizations));
+ assert.equal(app.split(early).length,2);
+ assert.match(route,/router\.post\("\/platform\/schoolos\/livekit\/webhook",async\(req,res\)=>/);
+ const guardedPaths=route.split("\n").filter(line=>/router\.(get|post)\("\/platform\/schoolos\/video-/.test(line));
+ assert.equal(guardedPaths.length,6);
+ for(const line of guardedPaths)assert.match(line,/,requireAuth,/);
+});
