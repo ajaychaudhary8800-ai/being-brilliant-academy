@@ -1,9 +1,16 @@
 import assert from "node:assert/strict";
 import crypto from "node:crypto";
+import { once } from "node:events";
+import type { Server } from "node:http";
+import "express-async-errors";
+import express from "express";
 import test from "node:test";
 import jwt from "jsonwebtoken";
 import { env } from "../config.js";
-import { AppError } from "../lib/http.js";
+import { AppError,errorHandler } from "../lib/http.js";
+import { onlyPaths } from "../lib/scoped-router.js";
+import schoolOSLiveKitEvidence from "../routes/schoolos-livekit-evidence.js";
+import organizations from "../routes/organizations.js";
 import { systemPrisma } from "../lib/prisma.js";
 import {
  ingestSchoolOSLiveKitEvidence,schoolOSVideoEvidencePreview,
@@ -42,6 +49,7 @@ test("provider-signed, tenant-bound, reordered LiveKit events reach immutable re
   apiSecret:env.LIVEKIT_API_SECRET,
  };
  let meetingA:string|undefined,meetingB:string|undefined;
+ let httpServer:Server|undefined;
  const now=Math.floor(Date.now()/1000);
  const raw=(id:string,room:string,event:string,sec:number,identity?:string,sid?:string)=>{
   const payload:Record<string,unknown>={
@@ -96,13 +104,63 @@ test("provider-signed, tenant-bound, reordered LiveKit events reach immutable re
    // A provider may include a participant in room_finished: it remains room-scoped.
    raw("room-finish",roomA,"room_finished",-50,"qa-livekit-host","host-sid"),
   ];
+  // Exercise real Express routing and the actual broad platform auth guard.
+  // The source contract pins this registration order in the deployed server.
+  const app=express();
+  app.use("/api/v1/platform/schoolos/livekit/webhook",express.raw({type:"application/webhook+json",limit:"64kb"}));
+  app.use(express.json({limit:"15mb"}));
+  app.use("/api/v1",onlyPaths(["/platform/schoolos/livekit/webhook"],schoolOSLiveKitEvidence));
+  app.use("/api/v1",onlyPaths(["/platform","/organization"],organizations));
+  app.use("/api/v1",onlyPaths(["/platform/schoolos/video-evidence","/platform/schoolos/video-reviews","/platform/schoolos/video-zero-release"],schoolOSLiveKitEvidence));
+  app.use(errorHandler);
+  httpServer=app.listen(0,"127.0.0.1");
+  await once(httpServer,"listening");
+  const address=httpServer.address();
+  assert.ok(address && typeof address!=="string");
+  const origin="http://127.0.0.1:"+address.port+"/api/v1/platform/schoolos";
+  const request=async(body:Buffer,authorization?:string,contentType="application/webhook+json")=>{
+   const headers:Record<string,string>={"content-type":contentType};
+   if(authorization)headers.authorization=authorization;
+   const response=await fetch(origin+"/livekit/webhook",{
+    method:"POST",headers,body:body.toString("utf8"),
+   });
+   return {status:response.status,payload:await response.json() as {
+    data?:{status:string},error?:{code:string},
+   }};
+  };
+  env.SCHOOLOS_VIDEO_WEBHOOK_ENABLED=false;
+  const off=await request(events[0]!,signed(events[0]!));
+  assert.equal(off.status,404);
+  assert.equal(off.payload.error?.code,"SCHOOLOS_VIDEO_WEBHOOK_DISABLED");
+  env.SCHOOLOS_VIDEO_WEBHOOK_ENABLED=true;
+  const unsigned=await request(events[0]!);
+  assert.equal(unsigned.status,401);
+  assert.equal(unsigned.payload.error?.code,"SCHOOLOS_VIDEO_WEBHOOK_UNAUTHORIZED");
+  const malformed=await request(events[0]!,signed(events[0]!),"application/json");
+  assert.equal(malformed.status,415);
+  assert.equal(malformed.payload.error?.code,"SCHOOLOS_LIVEKIT_RAW_BODY_REQUIRED");
+  const invalid=await request(events[0]!,"invalid-provider-token");
+  assert.equal(invalid.status,401);
+  assert.equal(invalid.payload.error?.code,"SCHOOLOS_VIDEO_WEBHOOK_SIGNATURE_INVALID");
+  const altered=Buffer.from(events[0]!.toString().replace("qa-livekit-host","intruder"));
+  const wrongHash=await request(altered,signed(events[0]!));
+  assert.equal(wrongHash.status,401);
+  assert.equal(wrongHash.payload.error?.code,"SCHOOLOS_VIDEO_WEBHOOK_HASH_MISMATCH");
+  const neighbor=await fetch(origin+"/video-evidence/"+a+"/"+meetingA,{
+   headers:{authorization:"Bearer "+signed(events[0]!)},
+  });
+  assert.equal(neighbor.status,401);
+  await neighbor.json();
+  assert.equal(await systemPrisma.schoolOSLiveKitEvent.count({where:{organizationId:a}}),0);
   // Webhook DELIVERY order can differ from occurredAt order; billing uses signed timestamps.
   for(const rawEvent of [...events].reverse()){
-   const result=await ingestSchoolOSLiveKitEvidence(rawEvent,signed(rawEvent));
-   assert.equal(result.status,"STORED");
+   const result=await request(rawEvent,signed(rawEvent));
+   assert.equal(result.status,200);
+   assert.equal(result.payload.data?.status,"STORED");
   }
-  const replay=await ingestSchoolOSLiveKitEvidence(events[1]!,signed(events[1]!));
-  assert.equal(replay.status,"REPLAY");
+  const replay=await request(events[1]!,"Bearer "+signed(events[1]!));
+  assert.equal(replay.status,200);
+  assert.equal(replay.payload.data?.status,"REPLAY");
   assert.equal(await systemPrisma.schoolOSLiveKitEvent.count({where:{organizationId:a}}),5);
 
   const view=await schoolOSVideoEvidencePreview(a,meetingA);
@@ -159,6 +217,7 @@ test("provider-signed, tenant-bound, reordered LiveKit events reach immutable re
    "SCHOOLOS_VIDEO_EVIDENCE_CHANGED");
   assert.equal(await systemPrisma.schoolOSUsageEvent.count({where:{organizationId:a}}),0);
  } finally {
+  if(httpServer?.listening)await new Promise<void>(resolve=>httpServer!.close(()=>resolve()));
   env.SCHOOLOS_VIDEO_WEBHOOK_ENABLED=prior.enabled;
   env.SCHOOLOS_VIDEO_EVIDENCE_TENANT_IDS=prior.allowlist;
   env.LIVEKIT_API_KEY=prior.apiKey;
