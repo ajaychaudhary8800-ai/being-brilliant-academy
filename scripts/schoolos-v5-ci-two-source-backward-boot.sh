@@ -4,7 +4,8 @@ set -euo pipefail
 # Phase-1 #292: SYNTHETIC recovery compatibility only. Runs inside a disposable
 # GitHub Actions container job. Never reaches Coolify, customer DB, R2 or VPS.
 # Tests baseline source API against a DB bootstrapped by combined V5 source.
-BASE_SHA="b54dca5ae36a948f83012faa4a37354198fba083"
+LEGACY_RECOVERY_BASE_SHA="b54dca5ae36a948f83012faa4a37354198fba083"
+COMMERCIAL_ACCEPTANCE_BASE_SHA="cb5106c94915163bdc29723a0f53569dee5c31ca"
 NEW_IMAGE="schoolos-v5-ci-lf-check:ephemeral"
 OLD_IMAGE="schoolos-v5-ci-backward-source:ephemeral"
 
@@ -20,6 +21,20 @@ if [[ ! "$EXPECTED_SOURCE_SHA" =~ ^[0-9a-f]{40}$ ||
   echo "V5_TWO_SOURCE_RECOVERY=SOURCE_MISMATCH"
   exit 2
 fi
+
+# The original Phase-1 rehearsal deliberately retains its historical source pin.
+# The commercial acceptance integration instead compares against the immediately
+# preceding accepted V5 staging release. A different PR base must be reviewed
+# rather than silently re-pinning the rollback/compatibility reference.
+BASE_SHA="$LEGACY_RECOVERY_BASE_SHA"
+if [[ "${GITHUB_HEAD_REF}" == "integration/schoolos-v5-commercial-acceptance-20270102" ]]; then
+  if [[ "${EXPECTED_BASE_SHA:-}" != "$COMMERCIAL_ACCEPTANCE_BASE_SHA" ]]; then
+    echo "V5_TWO_SOURCE_RECOVERY=COMMERCIAL_BASE_MISMATCH"
+    exit 2
+  fi
+  BASE_SHA="$COMMERCIAL_ACCEPTANCE_BASE_SHA"
+fi
+echo "V5_TWO_SOURCE_BASELINE_SHA=$BASE_SHA"
 
 id="${GITHUB_RUN_ID:-0}-${GITHUB_RUN_ATTEMPT:-0}"
 network="v5-ci-two-source-net-$id"
