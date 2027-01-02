@@ -301,6 +301,9 @@ app.get("/metrics", async (req, res) => {
 // unauthenticated requests.
 app.use("/api/v1/auth", auth);
 app.use("/api/v1/public", publicBranding);
+// LiveKit signs provider callbacks with its own issuer and raw-body digest.
+// This webhook alone must reach provider verification before platform session guards.
+app.use("/api/v1", onlyPaths(["/platform/schoolos/livekit/webhook"], schoolOSLiveKitEvidence));
 app.use("/api/v1", onlyPaths(["/public/saas-sales", "/platform/sales"], saasSales));
 app.use("/api/v1", onlyPaths(["/platform/legal-sales"], legalSalesDocuments));
 app.use("/api/v1", onlyPaths(["/platform/commercial-documents"], commercialDocumentVault));
@@ -353,7 +356,7 @@ app.use("/api/v1", onlyPaths(["/platform/schoolos/contracts"], schoolOSContracts
 app.use("/api/v1", onlyPaths(["/organization/subscription/contracted-checkout", "/organization/subscription/contracted-quotes"], schoolOSContractCheckout));
 app.use("/api/v1", onlyPaths(["/organization/subscription/usage-credits", "/platform/schoolos/usage"], schoolOSUsage));
 app.use("/api/v1", onlyPaths(["/platform/schoolos/ai-reconciliation"], schoolOSAIReconciliation));
-app.use("/api/v1",onlyPaths(["/platform/schoolos/livekit/webhook","/platform/schoolos/video-evidence","/platform/schoolos/video-reviews","/platform/schoolos/video-zero-release"],schoolOSLiveKitEvidence));
+app.use("/api/v1",onlyPaths(["/platform/schoolos/video-evidence","/platform/schoolos/video-reviews","/platform/schoolos/video-zero-release"],schoolOSLiveKitEvidence));
 app.use("/api/v1", onlyPaths(["/platform/schoolos/addon-rates"], schoolOSAddonRates));
 app.use("/api/v1", onlyPaths(["/platform/schoolos/payment-risk"], schoolOSPaymentRiskReview));
 app.use("/api/v1", onlyPaths(["/organization/subscription/renewal-readiness", "/platform/schoolos/renewals"], schoolOSRenewals));
