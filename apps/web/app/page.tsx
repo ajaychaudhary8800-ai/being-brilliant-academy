@@ -1,6 +1,7 @@
 import type { Metadata } from "next";
 import { headers } from "next/headers";
 import { redirect } from "next/navigation";
+import { AcademyLanding } from "../components/academy-landing";
 import { PremiumLanding } from "../components/premium-landing";
 import { publicLegalPagesPublished } from "../lib/public-legal";
 
@@ -27,6 +28,11 @@ export default async function Home() {
   }
 
   if (tenantHost) redirect("/login");
+
+  // Opt-in only; never switch institutional or unknown hosts to academy mode.
+  if (process.env.BBA_ACADEMY_PREVIEW === "true" && /^(localhost|127\.0\.0\.1)(:\d+)?$/.test(host)) {
+    return <AcademyLanding />;
+  }
 
   const structuredData = {
     "@context": "https://schema.org",
