@@ -32,3 +32,23 @@ test("checked-copy workflow persists non-destructive annotations, approval gates
   assert.match(portal,/function ParentExaminations/);assert.match(portal,/Download checked copy/);assert.match(portal,/answer-sheets\/\$\{answerSheetId\}\/checked-copy/);assert.match(portal,/\["overview", "examinations", "fees", "notifications"/);
   assert.match(studentAnswerCenter,/View \/ Download Checked Copy/);assert.match(studentAnswerCenter,/answer-sheets\/\$\{exam\.answerSheet\.id\}\/checked-copy/);
 });
+
+test("checked-copy regeneration uses authorized existing evaluation and preserves historical rendering until replacement", async () => {
+  const [draft, route, editor, finalize] = await Promise.all([
+    readFile(new URL("../lib/ai-examiner-checked-copy-draft.ts", import.meta.url), "utf8"),
+    readFile(new URL("ai-examiner-checked-copy.ts", import.meta.url), "utf8"),
+    readFile(new URL("../../../web/components/ai-examiner-checked-copy-editor.tsx", import.meta.url), "utf8"),
+    readFile(new URL("../lib/ai-examiner-checked-copy-finalize.ts", import.meta.url), "utf8"),
+  ]);
+  const regeneration = route.slice(route.indexOf('router.post("/checked-copy/revisions/:revisionId/regenerate"'), route.indexOf('router.get("/evaluations/:evaluationId/checked-copy/review"'));
+  assert.match(regeneration, /await revisionForManager/);
+  assert.match(regeneration, /ExaminationStatus\.COMPLETED/);
+  assert.match(regeneration, /AIExaminerEvaluationStatus\.APPROVED/);
+  assert.match(regeneration, /regenerateFromRevisionId:previous\.id/);
+  assert.match(draft, /latestRevision\.sourceAnswerSheetSha256 !== sha256Buffer/);
+  assert.match(draft, /finalized \? question\.finalMarks/);
+  assert.match(draft, /previousRevisionId: input\.regenerateFromRevisionId/);
+  assert.doesNotMatch(draft, /AIExaminerCheckedCopyRevisionStatus\.SUPERSEDED/);
+  assert.match(finalize, /AIExaminerCheckedCopyRevisionStatus\.SUPERSEDED/);
+  assert.match(editor, /Regenerate Checked Copy/);
+});

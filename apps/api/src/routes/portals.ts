@@ -1,3 +1,4 @@
+import { env } from "../config.js";
 import { Router } from "express";
 import bcrypt from "bcryptjs";
 import { AttendanceStatus, ExaminationStatus, HomeworkStatus, Role, StudentStatus, TeacherAllocationStatus, TimetableStatus } from "@prisma/client";
@@ -168,7 +169,7 @@ async function studentData(student: NonNullable<Awaited<ReturnType<typeof studen
     examinations: historicalExaminations.map(item => ({ ...item, result: item.status === ExaminationStatus.RESULTS_PUBLISHED ? item.results[0] ?? null : null, submission: item.answerSheets[0] ?? null, results: undefined, answerSheets: undefined })),
     fees,
     onlinePayments: {
-      enabled: Boolean(organization.institutionPaymentGateway?.isEnabled && organization.institutionPaymentGateway?.lastVerifiedAt),
+      enabled: !env.SCHOOLOS_RESTRICTED_CORE_LAUNCH && Boolean(organization.institutionPaymentGateway?.isEnabled && organization.institutionPaymentGateway?.lastVerifiedAt),
       allowPartialPayments: Boolean(organization.institutionPaymentGateway?.allowPartialPayments),
       methods: Array.isArray(organization.institutionPaymentGateway?.paymentMethods)
         ? organization.institutionPaymentGateway.paymentMethods

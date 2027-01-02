@@ -62,13 +62,14 @@ export function decideAIExaminerSecondPass(input: {
   }
 
   for (const question of input.questions) {
-    let include = highStakes;
+    let include = highStakes || input.overallConfidence < threshold ||
+      (Boolean(input.omrReviewRequired) && !(input.omrQuestionKeys?.some(key => key.trim())));
 
-    if (!Number.isFinite(question.confidence) || question.confidence < threshold) {
+    if (!Number.isFinite(question.confidence) || question.confidence < threshold || question.confidence > 1) {
       reasons.add("LOW_QUESTION_CONFIDENCE");
       include = true;
     }
-    if (question.suggestedMarks == null) {
+    if (question.suggestedMarks == null || !Number.isFinite(question.suggestedMarks) || question.suggestedMarks < 0) {
       reasons.add("INCOMPLETE_MARKS");
       include = true;
     }
@@ -111,4 +112,21 @@ export function decideAIExaminerSecondPass(input: {
     confidenceThreshold: threshold,
     highStakes,
   };
+}
+
+export function unresolvedSecondPassQuestions(
+  targets: string[],
+  comparisons: Array<{ questionKey: string; materiallyDiscrepant: boolean; verifierReviewRequired: boolean; verifierFlags: string[]; verifierConfidence: number | null }>,
+  confidenceThreshold: number,
+) {
+  const unresolved = new Set(targets.map(key => key.toLocaleLowerCase("en")));
+  for (const comparison of comparisons) {
+    if (!comparison.materiallyDiscrepant && !comparison.verifierReviewRequired &&
+        comparison.verifierFlags.length === 0 && comparison.verifierConfidence != null &&
+        Number.isFinite(comparison.verifierConfidence) && comparison.verifierConfidence >= confidenceThreshold &&
+        comparison.verifierConfidence <= 1) {
+      unresolved.delete(comparison.questionKey.toLocaleLowerCase("en"));
+    }
+  }
+  return unresolved;
 }

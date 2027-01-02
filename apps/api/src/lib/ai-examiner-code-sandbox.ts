@@ -179,13 +179,32 @@ export function verifyAIExaminerCodeRunnerResult(input: {
     });
   }
 
-  const resultByKey = new Map(input.result.tests.map(test => [test.key.toLowerCase(), test]));
+  if (input.result.exitCode != null && input.result.exitCode !== 0) {
+    checks.push({ criterion: "Process exit", status: "REVIEW", rationale: "Completed execution reported a nonzero exit code." });
+  }
+  const expectedKeys = new Set(request.policy.testCases.map(test => test.key.trim().toLowerCase()));
+  const resultByKey = new Map<string, AIExaminerCodeTestResult>();
+  for (const observed of input.result.tests) {
+    const key = observed.key.trim().toLowerCase();
+    if (!expectedKeys.has(key) || resultByKey.has(key)) {
+      checks.push({ criterion: "Result identity", status: "REVIEW", rationale: "Runner returned an unexpected or duplicate test identity." });
+      continue;
+    }
+    resultByKey.set(key, observed);
+    if ((observed.output != null && utf8Bytes(observed.output) > request.policy.maxOutputBytes) ||
+        (observed.durationMs != null && observed.durationMs > request.policy.timeoutMs)) {
+      checks.push({ criterion: "Resource limits", status: "REVIEW", rationale: "Runner reported a test exceeding the configured resource limits." });
+    }
+  }
+  if ([input.result.stdout, input.result.stderr].some(value => value != null && utf8Bytes(value) > request.policy.maxOutputBytes)) {
+    checks.push({ criterion: "Output limits", status: "REVIEW", rationale: "Runner output exceeds the configured limit." });
+  }
   let passedWeight = 0;
   let totalWeight = 0;
 
   for (const test of request.policy.testCases) {
     totalWeight += test.weight;
-    const observed = resultByKey.get(test.key.toLowerCase());
+    const observed = resultByKey.get(test.key.trim().toLowerCase());
     if (!observed) {
       checks.push({
         criterion: `Test ${test.key}`,
@@ -212,9 +231,8 @@ export function verifyAIExaminerCodeRunnerResult(input: {
   }
 
   const scoreFraction = totalWeight > 0 ? Math.max(0, Math.min(1, passedWeight / totalWeight)) : 0;
-  const allConfiguredTestsReturned = request.policy.testCases.every(test => resultByKey.has(test.key.toLowerCase()));
+  const allConfiguredTestsReturned = request.policy.testCases.every(test => resultByKey.has(test.key.trim().toLowerCase()));
   const infrastructureEvidenceTrusted = checks
-    .filter(check => !check.criterion.startsWith("Test "))
     .every(check => check.status !== "REVIEW");
   return {
     engine: "CODE_SANDBOX",

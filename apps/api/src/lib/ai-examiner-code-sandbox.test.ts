@@ -97,3 +97,26 @@ test("runner omissions force review even when the execution status says complete
   assert.equal(verification.reviewRequired, true);
   assert.equal(verification.checks.find(row => row.criterion === "Test hidden-1")?.status, "REVIEW");
 });
+
+test("runner cannot obtain trusted evidence with duplicate, foreign or abnormal results", () => {
+  const valid = [{ key: "visible-1", status: "PASS" as const }, { key: "hidden-1", status: "PASS" as const }];
+  const cases = [
+    { tests: [...valid, { key: "VISIBLE-1", status: "PASS" as const }] },
+    { tests: [...valid, { key: "foreign", status: "PASS" as const }] },
+    { tests: [{ ...valid[0]!, status: "INFRA_ERROR" as const }, valid[1]!] },
+    { tests: [{ ...valid[0]!, status: "TIMEOUT" as const }, valid[1]!] },
+    { tests: valid, exitCode: 1 },
+    { tests: valid, durationMs: 2001 },
+    { tests: valid, peakMemoryMb: 129 },
+    { tests: valid, stdout: "x".repeat(4097) },
+    { tests: [{ ...valid[0]!, output: "é".repeat(2049) }, valid[1]!] },
+    { tests: [{ ...valid[0]!, durationMs: 2001 }, valid[1]!] },
+  ];
+  for (const [index, item] of cases.entries()) {
+    const result = verifyAIExaminerCodeRunnerResult({
+      request, result: { executionId: "synthetic", status: "COMPLETED", ...item },
+    });
+    assert.equal(result.executionAccepted, false, String(index));
+    assert.equal(result.reviewRequired, true);
+  }
+});

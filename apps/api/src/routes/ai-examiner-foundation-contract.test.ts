@@ -98,3 +98,17 @@ test("Ranpal AI Examiner owns versioned rubrics, queued evaluation and human rev
   assert.match(adminPage, /BRANCH_ADMIN/);
   assert.match(teacherPage, /TEACHER/);
 });
+
+test("AI document compatibility is checked before queue creation and shown in readiness", async () => {
+  const route = await readFile(new URL("ai-examiner.ts", import.meta.url), "utf8");
+  const readiness = route.slice(route.indexOf("function readiness("), route.indexOf("function readiness(") + 4000);
+  assert.match(readiness, /aiExaminerDocumentBlocker\(exam\.questionPaper\.mimeType/);
+  assert.match(readiness, /if \(documentBlocker\) blockers\.push\(documentBlocker\)/);
+  const start = route.indexOf('router.post("/answer-sheets/:answerSheetId/evaluate"');
+  assert.ok(start >= 0);
+  const evaluate = route.slice(start, route.indexOf('router.get("/evaluations/:evaluationId"', start));
+  const queue = evaluate.indexOf("const queued = await prisma.$transaction");
+  const paper = evaluate.indexOf('assertAIExaminerDocumentCompatible(exam.questionPaper!.mimeType');
+  const answer = evaluate.indexOf('assertAIExaminerDocumentCompatible(sheet.mimeType');
+  assert.ok(paper >= 0 && answer >= 0 && queue > paper && queue > answer);
+});

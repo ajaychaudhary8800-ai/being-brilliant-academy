@@ -73,3 +73,19 @@ export function assertAIExaminerEvidenceMutable(finalizedAt: Date | null) {
     );
   }
 }
+
+type AIExaminerDocumentMode = "RESPONSES" | "CHAT_COMPLETIONS" | "UNCONFIGURED";
+
+/** Match the provider's actual document input contract before creating work. */
+export function aiExaminerDocumentBlocker(mimeType: string, mode: AIExaminerDocumentMode, label: string) {
+  if (["image/jpeg", "image/png", "image/webp"].includes(mimeType)) return null;
+  if (mimeType === "application/pdf") {
+    return mode === "CHAT_COMPLETIONS" ? `${label}: PDF requires a Responses API provider; use JPG or PNG instead, or configure a compatible provider.` : null;
+  }
+  return `${label}: unsupported AI document format. Convert to PDF (Responses API), JPG or PNG before evaluation. Published papers with submissions must be preserved; use manual grading or a new assessment.`;
+}
+
+export function assertAIExaminerDocumentCompatible(mimeType: string, mode: AIExaminerDocumentMode, label: string) {
+  const blocker = aiExaminerDocumentBlocker(mimeType, mode, label);
+  if (blocker) throw new AppError(422, "AI_EXAMINER_UNSUPPORTED_DOCUMENT", blocker);
+}

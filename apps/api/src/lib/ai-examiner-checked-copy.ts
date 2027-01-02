@@ -27,6 +27,8 @@ export type CheckedCopyAnchor = {
   width: number;
   height: number;
   rotation?: number | null;
+  placementConfidence?: number | null;
+  evidenceText?: string | null;
 };
 
 export type CheckedCopyPersistedAnnotation = {
@@ -88,16 +90,23 @@ function compact(value: string | null | undefined, maximum = 120) {
   return normalized.length <= maximum ? normalized : normalized.slice(0, maximum - 1).trimEnd() + "…";
 }
 
-function checkedCopyDisplayText(annotation: CheckedCopyPersistedAnnotation) {
+export function checkedCopyDisplayText(annotation: CheckedCopyPersistedAnnotation) {
   const raw = annotation.content || "";
-  const score = raw.match(/([+-]?\d+(?:\.\d+)?)\s*\/\s*(\d+(?:\.\d+)?)/);
+  // Rubric notes are stored as "criterion: +awarded/max — rationale".
+  // A mathematical fraction inside the criterion is not a grading fraction.
+  const score = annotation.type === "RUBRIC_NOTE"
+    ? (raw.match(/:\s*\+(\d+(?:\.\d+)?)\s*\/\s*(\d+(?:\.\d+)?)(?=\s*(?:—|$))/) ?? raw.match(/^\s*\+?(\d+(?:\.\d+)?)\s*\/\s*(\d+(?:\.\d+)?)\s*$/))
+    : raw.match(/([+-]?\d+(?:\.\d+)?)\s*\/\s*(\d+(?:\.\d+)?)/);
   if (annotation.type === "ERROR_LABEL") return "Recheck";
   if (annotation.type === "QUESTION_SCORE" && score) return `${score[1]!.replace(/^\+/, "")}/${score[2]}`;
   if (annotation.type === "PAGE_SCORE" && score) return `${score[1]!.replace(/^\+/, "")}/${score[2]}`;
   if (annotation.type === "TOTAL_SCORE" && score) return `Total ${score[1]!.replace(/^\+/, "")}/${score[2]}`;
   if (annotation.type !== "RUBRIC_NOTE" || !score) return raw;
-  const awarded = Number(score[1]), maximum = Number(score[2]), label = `${score[1]!.replace(/^\+/, "")}/${score[2]}`;
-  return awarded <= 0 ? `✕ ${label}` : Number.isFinite(maximum) && awarded >= maximum ? `✓ ${label}` : label;
+  const awarded = Number(score[1]), maximum = Number(score[2]);
+  if (!Number.isFinite(awarded) || !Number.isFinite(maximum) || maximum <= 0 || awarded < 0 || awarded > maximum ||
+      (annotation.marks != null && Math.abs(annotation.marks - awarded) > 1e-8)) return raw;
+  const label = `${score[1]}/${score[2]}`;
+  return awarded === 0 ? `✕ ${label}` : awarded === maximum ? `✓ ${label}` : label;
 }
 
 function wrap(value: string, maxCharacters: number, maxLines: number) {
@@ -272,8 +281,8 @@ function freehandPoints(vectorData: unknown) {
 function persistedAnnotationSvg(annotation: CheckedCopyPersistedAnnotation, page: PageRaster) {
   const anchor = annotation.anchor;
   if (!anchor) return "";
-  const x = clamp(anchor.x) * page.width, y = clamp(anchor.y) * page.height;
-  const width = Math.max(8, clamp(anchor.width) * page.width), height = Math.max(8, clamp(anchor.height) * page.height);
+  const x = anchor.x * page.width, y = anchor.y * page.height;
+  const width = anchor.width * page.width, height = anchor.height * page.height;
   const rotation = Number(anchor.rotation ?? 0);
   const stroke = Math.max(3, Math.round(page.width / 430));
   const centerX = x + width / 2, centerY = y + height / 2;
@@ -294,20 +303,30 @@ function persistedAnnotationSvg(annotation: CheckedCopyPersistedAnnotation, page
     const x2 = x + width, y2 = y + height;
     return `${rotateOpen}<defs><marker id="arrowhead" markerWidth="8" markerHeight="6" refX="7" refY="3" orient="auto"><path d="M0,0 L8,3 L0,6 Z" fill="${RED}"/></marker></defs><path d="M ${x} ${y} L ${x2} ${y2}" fill="none" stroke="${RED}" stroke-width="${stroke}" marker-end="url(#arrowhead)"/>${close}`;
   }
-  if (annotation.type === "CROSS") {
-    const size = Math.max(22, Math.min(width, height, page.width * .045));
-    return `${rotateOpen}<g stroke="${RED}" fill="none" stroke-linecap="round"><path d="M ${x} ${y+1} Q ${x+size*.48} ${y+size*.48} ${x+size} ${y+size}" stroke-width="${stroke+1}"/><path d="M ${x+size} ${y} Q ${x+size*.55} ${y+size*.44} ${x+1} ${y+size}" stroke-width="${stroke+1}"/><path d="M ${x+1.2} ${y+2} L ${x+size-1} ${y+size-1}" stroke-opacity=".14" stroke-width="${Math.max(1,stroke*.6)}"/></g>${close}`;
-  }
-  if (annotation.type === "TICK") {
-    const size = Math.max(28, Math.min(Math.max(width, height), page.width * .06));
-    return `${rotateOpen}<path d="M ${x} ${y + size*.58} Q ${x+size*.16} ${y+size*.76} ${x+size*.32} ${y+size} Q ${x+size*.62} ${y+size*.48} ${x+size} ${y}" fill="none" stroke="${RED}" stroke-width="${stroke+2}" stroke-linecap="round" stroke-linejoin="round"/><path d="M ${x+1} ${y + size*.60} Q ${x+size*.17} ${y+size*.77} ${x+size*.33} ${y+size-1}" fill="none" stroke="${RED}" stroke-opacity=".17" stroke-width="${Math.max(1,stroke*.65)}" stroke-linecap="round"/>${close}`;
+  if (annotation.type === "CROSS" || annotation.type === "TICK") {
+    // Fit the complete stroke, including round caps, inside the approved box.
+    const size = Math.min(width, height, page.width * .035);
+    const pen = Math.min(stroke + 1, size * .12);
+    const span = size - 2 * pen;
+    const left = centerX - span / 2, top = centerY - span / 2;
+    const right = left + span, bottom = top + span;
+    const d = annotation.type === "CROSS"
+      ? `M ${left} ${top} L ${right} ${bottom} M ${right} ${top} L ${left} ${bottom}`
+      : `M ${left} ${top + span*.58} L ${left + span*.32} ${bottom} L ${right} ${top}`;
+    return `${rotateOpen}<path d="${d}" fill="none" stroke="${RED}" stroke-width="${pen}" stroke-linecap="round" stroke-linejoin="round"/>${close}`;
   }
   const fallback = annotation.type === "QUESTION_MARK" ? "?" : annotation.type === "STEP_MARK" ? "+1" : checkedCopyDisplayText(annotation);
-  const text = xml(compact(fallback, 100));
+  const text = compact(fallback, 100);
   if (!text) return "";
-  const font = Math.max(22, page.width * (["QUESTION_SCORE","PAGE_SCORE","TOTAL_SCORE"].includes(annotation.type) ? .025 : .021));
+  // Scale text to the approved rectangle rather than painting beyond it.
   const lines = wrap(text, 42, 3);
-  return `${rotateOpen}${teacherPenTextSvg(lines, x, y, font, ["QUESTION_SCORE","PAGE_SCORE","TOTAL_SCORE"].includes(annotation.type))}${close}`;
+  const longest = Math.max(1, ...lines.map(line => line.length));
+  // Compact rubric fractions consist of narrow numeric glyphs; reserve a
+  // conservative extra margin but avoid shrinking them like a prose comment.
+  const compactRubric=annotation.type==="RUBRIC_NOTE"&&lines.length===1&&/^(?:[✓✕] )?-?\d+(?:\.\d+)?\/\d+(?:\.\d+)?$/.test(lines[0]!);
+  const widthUnits=compactRubric?longest*.62+1.6:longest*.8+2;
+  const font = Math.min(page.width * .025, width / widthUnits, height / (lines.length * 1.35 + .5));
+  return `${rotateOpen}${teacherPenTextSvg(lines, x + font*.3, y + font*.15, font, ["QUESTION_SCORE","PAGE_SCORE","TOTAL_SCORE"].includes(annotation.type))}${close}`;
 }
 
 function marginCallout(question: CheckedCopyQuestion, page: PageRaster, slot: number) {
@@ -319,13 +338,22 @@ function marginCallout(question: CheckedCopyQuestion, page: PageRaster, slot: nu
   return `<g transform="rotate(${slot % 2 ? 1 : -1} ${x + boxWidth / 2} ${y + boxHeight / 2})"><rect x="${x}" y="${y}" width="${boxWidth}" height="${boxHeight}" rx="14" fill="white" fill-opacity=".82" stroke="${RED}" stroke-width="3"/><text x="${x + 18}" y="${y + 42}" fill="${RED}" font-family="DejaVu Sans" font-style="italic" font-weight="700" font-size="${font}">${xml(final)}</text>${lines.map((line,index)=>`<text x="${x+18}" y="${y+73+index*(font+2)}" fill="${RED}" font-family="DejaVu Sans" font-style="italic" font-size="${font*.75}">${xml(line)}</text>`).join("")}</g>`;
 }
 
+// Draft previews display positioned proposals without changing persisted approval state.
+function visibleAnnotation(input:CheckedCopyInput,annotation:CheckedCopyPersistedAnnotation){
+  return annotation.approvalState==="APPROVED" ||
+    (input.renderLabel==="Draft Preview" && !!annotation.anchor &&
+      (annotation.approvalState==="AI_DRAFT" ||
+       (annotation.approvalState==="POSITION_REVIEW_REQUIRED" &&
+        annotation.anchor.placementConfidence===.92 && !!annotation.anchor.evidenceText?.trim())));
+}
+
 function overlaySvg(input: CheckedCopyInput, page: PageRaster, pageIndex: number, pages: PageRaster[], hintsByQuestion: Map<string, CheckedCopyHint[]>) {
   const elements: string[] = [];
   let exactOnPage = 0;
   if (input.annotations) {
-    const rows = input.annotations.filter(annotation => annotation.approvalState === "APPROVED" && annotation.anchor?.pageNumber === pageIndex + 1);
+    const rows = input.annotations.filter(annotation => visibleAnnotation(input,annotation) && annotation.anchor?.pageNumber === pageIndex + 1);
     exactOnPage = rows.length;
-    elements.push(...rows.map(annotation => persistedAnnotationSvg(annotation, page)));
+    elements.push(...rows.filter(annotation => annotation.type !== "TICK" && annotation.type !== "CROSS").map(annotation => persistedAnnotationSvg(annotation, page)));
   } else {
     input.questions.forEach((question, questionIndex) => {
       const hints = (hintsByQuestion.get(question.questionKey.toLocaleLowerCase("en")) ?? []).filter(hint => hint.pageNumber === pageIndex + 1);
@@ -346,7 +374,8 @@ function overlaySvg(input: CheckedCopyInput, page: PageRaster, pageIndex: number
   }
 
   const revision = input.checkedCopyRevision ? ` • checked-copy revision ${input.checkedCopyRevision}` : "";
-  const footer = `Ranpal AI Examiner • Checked Copy • ${input.renderLabel ?? "Approved"} • evaluation revision ${input.evaluationRevision}${revision}`;
+  const omitted=input.renderLabel==="Draft Preview"?(input.annotations??[]).filter(row=>row.approvalState!=="REJECTED"&&!visibleAnnotation(input,row)).length:0;
+  const footer = `Ranpal AI Examiner • Checked Copy • ${input.renderLabel ?? "Approved"} • evaluation revision ${input.evaluationRevision}${revision}${omitted? ` • ${omitted} unverified omitted`:""}`;
   elements.push(`<rect x="0" y="${page.height-38}" width="${page.width}" height="38" fill="white" fill-opacity=".86"/><text x="18" y="${page.height-12}" fill="#5b6472" font-family="DejaVu Sans" font-size="${Math.max(14,page.width*.012)}">${xml(footer)}</text>`);
   return { svg:`<svg xmlns="http://www.w3.org/2000/svg" width="${page.width}" height="${page.height}" viewBox="0 0 ${page.width} ${page.height}"><g>${elements.join("")}</g></svg>`, exactOnPage };
 }
@@ -379,17 +408,51 @@ export async function renderAIExaminerCheckedCopy(input: CheckedCopyInput): Prom
   const directory=await mkdtemp(path.join(os.tmpdir(),"bba-checked-copy-"));
   try {
     const pages=await rasterizeSource(input.source,directory), hintsByQuestion=annotationHintsByQuestion(input.diagnostics);
+    for (const annotation of input.annotations ?? []) {
+      if (!visibleAnnotation(input,annotation)) continue;
+      const anchor = annotation.anchor;
+      if (!anchor || !Number.isInteger(anchor.pageNumber) || anchor.pageNumber < 1 || anchor.pageNumber > pages.length ||
+          ![anchor.x, anchor.y, anchor.width, anchor.height, anchor.rotation ?? 0].every(Number.isFinite) ||
+          anchor.x < 0 || anchor.y < 0 || anchor.width <= 0 || anchor.height <= 0 ||
+          anchor.x + anchor.width > 1.000000001 || anchor.y + anchor.height > 1.000000001) {
+        throw new Error("Approved checked-copy annotation has invalid page or bounds");
+      }
+    }
     let exactHintCount=0; const rendered:JpegPage[]=[];
     for(const [index,page] of pages.entries()){
       const overlay=overlaySvg(input,page,index,pages,hintsByQuestion); exactHintCount+=overlay.exactOnPage;
       const overlayPath=path.join(directory,`overlay-${index+1}.svg`),outputPath=path.join(directory,`checked-${String(index+1).padStart(3,"0")}.jpg`);
       await writeFile(overlayPath,overlay.svg,"utf8");
-      await command("magick",[page.sourcePath,overlayPath,"-compose","over","-composite","-colorspace","sRGB","-strip","-quality","92",outputPath]);
+      const overlayRasterPath=path.join(directory,`overlay-${index+1}.png`);
+      // Use the same explicit SVG delegate in CI and the API image. ImageMagick's
+      // implicit SVG backend can misplace transformed text at the page origin.
+      await command("rsvg-convert",["--output",overlayRasterPath,overlayPath]);
+      // Explicitly draw approved pen marks on the raster overlay rather than relying
+      // on SVG path delegate support for these critical grading symbols.
+      const marks=(input.annotations ?? []).filter(a=>visibleAnnotation(input,a) && a.anchor?.pageNumber===index+1 && (a.type==="TICK" || a.type==="CROSS"));
+      for (const mark of marks) {
+        const a=mark.anchor!;
+        const w=a.width*page.width,h=a.height*page.height,cx=(a.x+a.width/2)*page.width,cy=(a.y+a.height/2)*page.height;
+        const size=Math.min(w,h,page.width*.035),pen=Math.min(Math.max(3,Math.round(page.width/430))+1,size*.12),span=size-2*pen;
+        const angle=(a.rotation??0)*Math.PI/180;
+        const point=(x:number,y:number)=>[cx+x*Math.cos(angle)-y*Math.sin(angle),cy+x*Math.sin(angle)+y*Math.cos(angle)].join(",");
+        const l=-span/2,t=-span/2,r=span/2,b=span/2;
+        const draw=mark.type==="CROSS"
+          ? `line ${point(l,t)} ${point(r,b)} line ${point(r,t)} ${point(l,b)}`
+          : `polyline ${point(l,t+span*.58)} ${point(l+span*.32,b)} ${point(r,t)}`;
+        await command("magick",[overlayRasterPath,"-fill","none","-stroke",RED,"-strokewidth",String(pen),"-draw",draw,"PNG32:"+overlayRasterPath]);
+      }
+      // Force source into RGB before compositing; JPEG must contain three components
+      // because the PDF image dictionary declares DeviceRGB.
+      await command("magick",[page.sourcePath,"-colorspace","sRGB","-type","TrueColor",overlayRasterPath,"-compose","over","-composite","-alpha","remove","-alpha","off","-colorspace","sRGB","-type","TrueColor","-strip","-quality","92",outputPath]);
       rendered.push({bytes:await readFile(outputPath),width:page.width,height:page.height});
     }
-    const approved=input.annotations?.filter(annotation=>annotation.approvalState==="APPROVED")??[];
+    // Unplaced active proposals are omitted visually, but still count toward
+    // draft placement completeness. Final metadata remains approved-only.
+    const placementRows=input.annotations?.filter(annotation=>input.renderLabel==="Draft Preview"
+      ? annotation.approvalState!=="REJECTED" : annotation.approvalState==="APPROVED")??[];
     const placement=input.annotations
-      ? (approved.length && approved.every(annotation=>annotation.anchor) ? "EXACT" : approved.some(annotation=>annotation.anchor) ? "MIXED" : "APPROXIMATE")
+      ? (placementRows.length && placementRows.every(annotation=>annotation.anchor&&visibleAnnotation(input,annotation)) ? "EXACT" : placementRows.some(annotation=>annotation.anchor&&visibleAnnotation(input,annotation)) ? "MIXED" : "APPROXIMATE")
       : exactHintCount===0 ? "APPROXIMATE" : "MIXED";
     return {pdf:pdfFromJpegs(rendered),placement,pageCount:pages.length,exactHintCount};
   } finally {

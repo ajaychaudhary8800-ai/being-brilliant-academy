@@ -210,8 +210,9 @@ export async function decideSchoolOSVideoReview(
    organizationId,balanceId:bucket.id,metric,kind:"CONSUME",
    units:row.proposedMinutes,requestKey:key,actorId:reviewedBy,
   }});
-  await tx.schoolOSUsageReservation.update({where:{id:reservation.id},
+  const committed=await tx.schoolOSUsageReservation.updateMany({where:{id:reservation.id,organizationId,metric,status:"RESERVED",balanceId:bucket.id,units:reservation.units},
    data:{status:"COMMITTED",committedAt:now}});
+  if(committed.count!==1)throw new AppError(409,"SCHOOLOS_VIDEO_RESERVATION_CHANGED","Prepaid reservation changed during settlement");
   await tx.schoolOSVideoUsageReview.update({where:{id:row.id},
    data:{status:"SETTLED",reviewedBy,reviewedAt:now,reviewComment:reviewComment.trim()}});
   await tx.auditLog.create({data:{organizationId,actorId:reviewedBy,

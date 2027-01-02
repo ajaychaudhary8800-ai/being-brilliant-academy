@@ -3,7 +3,7 @@ import test from "node:test";
 import { AppError } from "./http.js";
 import { env } from "../config.js";
 import {
- schoolOSVideoAdmissionEnabled,schoolOSVideoReservationWindow,
+ assertReusableSchoolOSVideoHold,schoolOSVideoAdmissionEnabled,schoolOSVideoReservationWindow,
  schoolOSVideoReservationKey,SCHOOL_OS_VIDEO_MAX_PREAUTHORIZED_MINUTES,
  authorizeSchoolOSPrepaidVideoRoom,assertSchoolOSNativeLiveClassAdmissionAllowed,
 } from "./schoolos-video-admission.js";
@@ -68,4 +68,23 @@ test("native LMS LiveKit admission never bypasses enabled paid video holds, but 
  }finally{
   for(const k of names)(env as unknown as Record<string,unknown>)[k]=previous[k];
  }
+});
+
+test("prepaid hold reuse rejects settled, changed or financially inconsistent reservations",()=>{
+ const hold={status:"RESERVED",units:70,actorId:"host",balanceId:"balance"};
+ const bucket={id:"balance",consumedUnits:70,grantedUnits:100};
+ const check=(h=hold, b=bucket, settled=false)=>assertReusableSchoolOSVideoHold(h,{units:70},"host",b,settled);
+ assert.doesNotThrow(()=>check());
+ assert.throws(()=>check(hold,bucket,true));
+ assert.throws(()=>check({...hold,status:"COMMITTED"}));
+ assert.throws(()=>check({...hold,status:"RELEASED"}));
+ assert.throws(()=>check({...hold,units:69}));
+ assert.throws(()=>check({...hold,actorId:"another-host"}));
+ assert.throws(()=>check(hold,{...bucket,id:"another-period"}));
+ assert.throws(()=>check(hold,{...bucket,consumedUnits:69}));
+ assert.throws(()=>check(hold,{...bucket,consumedUnits:101}));
+});
+test("invalid clock and reversed or zero length schedules cannot obtain admission",()=>{
+ assert.throws(()=>schoolOSVideoReservationWindow(meeting,new Date(NaN)));
+ assert.throws(()=>schoolOSVideoReservationWindow({startsAt:meeting.startsAt,endsAt:meeting.startsAt},meeting.startsAt));
 });

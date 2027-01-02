@@ -62,8 +62,12 @@ export function calculateSchoolOSVideoRoomMinutes(events:Array<{
 }>,hostIdentity:string) {
  if(!hostIdentity || events.length===0 || events.length>10000)
   return {status:"RECONCILIATION_REQUIRED" as const,seconds:null,minutes:null,reason:"MISSING_OR_OVERSIZED_EVIDENCE"};
+ // Provider timestamps have second-level resolution. Process departures
+ // before new connections at the same instant and terminal room events last.
+ const order:Record<string,number>={participant_left:0,participant_joined:1,room_finished:2};
  const ordered=[...events].sort((a,b)=>a.occurredAt.getTime()-b.occurredAt.getTime()||
-  (a.eventType==="participant_left"?-1:b.eventType==="participant_left"?1:0));
+  (order[a.eventType]??3)-(order[b.eventType]??3)||
+  (a.participantSid??"").localeCompare(b.participantSid??""));
  const open=new Map<string,{identity:string;start:number}>();
  let finishCount=0,seconds=0,last:number|null=null,ended=false;
  for(const item of ordered){

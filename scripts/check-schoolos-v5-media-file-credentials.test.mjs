@@ -13,6 +13,7 @@ const fixture = [
   "LIVEKIT_URL=wss://fixture.invalid",
   "LIVEKIT_API_KEY=fixture-key",
   "LIVEKIT_API_SECRET=fixture-private-secret",
+  "LIVEKIT_RECORDING_S3_REGION=auto",
   "LIVEKIT_RECORDING_S3_BUCKET=fixture-storage",
   "LIVEKIT_RECORDING_S3_ENDPOINT=https://example.invalid",
   "LIVEKIT_RECORDING_S3_ACCESS_KEY_ID=fixture-access",
@@ -103,7 +104,7 @@ test("V5 staging uses an API-only protected file for four existing auth/mail/Vau
   assert.equal((compose.match(/external: true/g) ?? []).length, 4);
 });
 
-async function runAppEntrypoint(content, injected = {}) {
+async function runAppEntrypoint(content, injected = {}, extraAssertions = []) {
   const dir = await mkdtemp(join(tmpdir(), "schoolos-v5-app-"));
   const file = join(dir, "app.env");
   try {
@@ -115,6 +116,7 @@ async function runAppEntrypoint(content, injected = {}) {
         '[ "$JWT_REFRESH_SECRET" = "original-refresh-fixture-12345678901234" ]',
         '[ "$SMTP_PASSWORD" = "mail-secret-unchanged" ]',
         '[ "$COMMERCIAL_DOCUMENT_ENCRYPTION_KEY" = "original-vault-fixture-123456789012345" ]',
+        ...extraAssertions,
       ].join(" && "));
     const result = spawnSync("sh", ["-c", script], {
       env: {
@@ -165,7 +167,10 @@ test("app credential loader does not execute embedded shell substitutions", asyn
   assert.equal(result.output, "");
 });
 
-async function runEntrypoint(media, changes = {}) {
+async function runEntrypoint(media, changes = {}, assertions = [
+  '[ "$LIVEKIT_API_SECRET" = "fixture-private-secret" ]',
+  '[ "$LIVEKIT_RECORDING_S3_SECRET_ACCESS_KEY" = "fixture-storage-secret" ]',
+]) {
   const dir = await mkdtemp(join(tmpdir(), "schoolos-v5-media-"));
   const file = join(dir, "media.env");
   try {
@@ -173,10 +178,7 @@ async function runEntrypoint(media, changes = {}) {
     const original = await readFile(entrypointUrl, "utf8");
     const script = original
       .replaceAll(containerFile, file)
-      .replace('exec su-exec app "$@"', [
-        '[ "$LIVEKIT_API_SECRET" = "fixture-private-secret" ]',
-        '[ "$LIVEKIT_RECORDING_S3_SECRET_ACCESS_KEY" = "fixture-storage-secret" ]',
-      ].join(" && "));
+      .replace('exec su-exec app "$@"', assertions.join(" && "));
     const r = spawnSync("sh", ["-c", script], {
       encoding: "utf8",
       env: {
@@ -184,6 +186,7 @@ async function runEntrypoint(media, changes = {}) {
         STORAGE_DRIVER: "s3",
         SCHOOLOS_V5_LIVEKIT_ENV_FILE: file,
         SCHOOLOS_V5_RAZORPAY_ENV_FILE: "",
+        SCHOOLOS_V5_APP_ENV_FILE: "",
         LIVEKIT_API_SECRET: "obsolete-globally-injected-value",
         ...changes,
       },
@@ -217,4 +220,120 @@ test("missing, duplicate and unsupported secret file records fail closed", async
 test("provider file is treated as literal data rather than evaluated shell", async () => {
   const r = await runEntrypoint(fixture.replace("fixture-key", "$(exit 75)"));
   assert.equal(r.status, 0);
+});
+
+const providerKeys = ["AI_EXAMINER_PROVIDER_URL","AI_EXAMINER_API_KEY","AI_EXAMINER_MODEL","AI_EXAMINER_SECOND_PASS_PROVIDER_URL","AI_EXAMINER_SECOND_PASS_API_KEY","AI_EXAMINER_SECOND_PASS_MODEL","AI_EXAMINER_CODE_RUNNER_URL","AI_EXAMINER_CODE_RUNNER_TOKEN","PAYMENT_CREDENTIAL_ENCRYPTION_KEY"];
+const primaryFixture = "AI_EXAMINER_PROVIDER_URL=https://fixture.invalid/responses\nAI_EXAMINER_API_KEY=fixture-ai-private-key\nAI_EXAMINER_MODEL=fixture-model\n";
+const paymentFixture = "PAYMENT_CREDENTIAL_ENCRYPTION_KEY=fixture-payment-key-12345678901234567890\n";
+test("optional V5 provider settings use the protected API file, not Compose variables", async () => {
+  const compose = await readFile(composeUrl, "utf8");
+  for (const name of providerKeys) assert.ok(!compose.includes(name), name);
+  const result = await runAppEntrypoint(appFixture + primaryFixture + paymentFixture, {}, [
+    '[ "$AI_EXAMINER_API_KEY" = "fixture-ai-private-key" ]',
+    '[ "$PAYMENT_CREDENTIAL_ENCRYPTION_KEY" = "fixture-payment-key-12345678901234567890" ]',
+  ]);
+  assert.equal(result.status, 0, result.output);
+  assert.equal(result.output, "");
+});
+test("provider loader rejects incomplete groups, duplicate, short key and shared injection", async () => {
+  for (const [file, injected] of [
+    [appFixture + "AI_EXAMINER_API_KEY=fixture-ai-private-key\n", {}],
+    [appFixture + "AI_EXAMINER_SECOND_PASS_PROVIDER_URL=https://fixture.invalid\nAI_EXAMINER_SECOND_PASS_API_KEY=fixture-secret\nAI_EXAMINER_SECOND_PASS_MODEL=fixture-model\n", {}],
+    [appFixture + primaryFixture + "AI_EXAMINER_CODE_RUNNER_URL=https://fixture.invalid\n", {}],
+    [appFixture + paymentFixture + paymentFixture, {}],
+    [appFixture + "PAYMENT_CREDENTIAL_ENCRYPTION_KEY=short\n", {}],
+    [appFixture, { AI_EXAMINER_API_KEY: "fixture-ai-private-key" }],
+  ]) {
+    const result = await runAppEntrypoint(file, injected);
+    assert.notEqual(result.status, 0);
+    assert.ok(!result.output.includes("fixture-ai-private-key"));
+    assert.ok(!result.output.includes("fixture-payment-key"));
+  }
+});
+
+const nativeFixture = [
+  "LIVEKIT_URL=wss://fixture.invalid",
+  "LIVEKIT_API_KEY=fixture-key",
+  "LIVEKIT_API_SECRET=fixture-private-secret",
+  "LIVEKIT_RECORDING_PREFIX=live-class-recordings",
+].join("\n") + "\n";
+const recordingNames = [
+  "LIVEKIT_RECORDING_S3_REGION",
+  "LIVEKIT_RECORDING_S3_BUCKET",
+  "LIVEKIT_RECORDING_S3_ENDPOINT",
+  "LIVEKIT_RECORDING_S3_ACCESS_KEY_ID",
+  "LIVEKIT_RECORDING_S3_SECRET_ACCESS_KEY",
+];
+const nativeAssertions = [
+  '[ "$LIVEKIT_URL" = "wss://fixture.invalid" ]',
+  '[ "$LIVEKIT_API_KEY" = "fixture-key" ]',
+  '[ "$LIVEKIT_API_SECRET" = "fixture-private-secret" ]',
+  ...recordingNames.map(key => '[ -z "${' + key + ':-}" ]'),
+];
+
+test("native LiveKit protected credentials work with no recording storage", async () => {
+  for (const content of [nativeFixture, nativeFixture.replace(/^LIVEKIT_RECORDING_PREFIX=.*\n/m, "")]) {
+    const result = await runEntrypoint(content, {}, nativeAssertions);
+    assert.equal(result.status, 0, result.output);
+    assert.equal(result.output, "");
+  }
+});
+
+test("absent protected recording settings cannot inherit stale shared values", async () => {
+  const injected = Object.fromEntries(recordingNames.map(k => [k, "obsolete-fixture"]));
+  const result = await runEntrypoint(nativeFixture, injected, nativeAssertions);
+  assert.equal(result.status, 0, result.output);
+  assert.equal(result.output, "");
+});
+
+test("every incomplete recording group fails even with stale ambient recording values", async () => {
+  const injected = Object.fromEntries(recordingNames.map(k => [k, "obsolete-fixture"]));
+  for (const key of recordingNames) {
+    for (const content of [
+      nativeFixture + key + "=partial-fixture\n",
+      fixture.split("\n").filter(line => !line.startsWith(key + "=")).join("\n"),
+    ]) {
+      const result = await runEntrypoint(content, injected, ["true"]);
+      assert.notEqual(result.status, 0, "partial recording group accepted");
+      assert.match(result.output, /recording credential group incomplete/);
+      assert.doesNotMatch(result.output, /partial-fixture|obsolete-fixture|fixture-storage-secret/);
+    }
+  }
+});
+
+test("native credentials remain required even with obsolete injected values", async () => {
+  for (const key of ["LIVEKIT_URL", "LIVEKIT_API_KEY", "LIVEKIT_API_SECRET"]) {
+    const missing = nativeFixture.split("\n").filter(line => !line.startsWith(key + "=")).join("\n");
+    const result = await runEntrypoint(missing, { [key]: "obsolete-fixture" }, ["true"]);
+    assert.notEqual(result.status, 0);
+    assert.match(result.output, /media credential file incomplete/);
+    assert.doesNotMatch(result.output, /obsolete-fixture/);
+  }
+});
+
+test("nonempty unsupported media credential file path fails closed", async () => {
+  const result = await runEntrypoint(nativeFixture, { SCHOOLOS_V5_LIVEKIT_ENV_FILE: "/tmp/unexpected-path" }, ["true"]);
+  assert.notEqual(result.status, 0);
+  assert.match(result.output, /Invalid V5 media credential file path/);
+});
+
+test("optional protected metrics token remains literal and authoritative when present", async () => {
+  const result = await runAppEntrypoint(appFixture + "METRICS_TOKEN=fixture-metrics-protected\n",
+    { METRICS_TOKEN: "obsolete-metrics" }, ['[ "$METRICS_TOKEN" = "fixture-metrics-protected" ]']);
+  assert.equal(result.status, 0, result.output);
+  assert.equal(result.output, "");
+  const legacy = await runAppEntrypoint(appFixture, { METRICS_TOKEN: "legacy-staging-metrics" },
+    ['[ "$METRICS_TOKEN" = "legacy-staging-metrics" ]']);
+  assert.equal(legacy.status, 0, legacy.output);
+});
+
+test("duplicate or empty protected metrics token fails without showing its value", async () => {
+  for (const content of [
+    appFixture + "METRICS_TOKEN=\n",
+    appFixture + "METRICS_TOKEN=fixture-metrics-protected\nMETRICS_TOKEN=duplicate\n",
+  ]) {
+    const result = await runAppEntrypoint(content);
+    assert.notEqual(result.status, 0);
+    assert.doesNotMatch(result.output, /fixture-metrics-protected/);
+  }
 });

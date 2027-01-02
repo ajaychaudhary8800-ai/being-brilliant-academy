@@ -9,6 +9,7 @@ import { AppError } from "./http.js";
 import { systemPrisma } from "./prisma.js";
 import {
   assertCheckedCopyApprovalReady,
+  requiresHumanCheckedCopyPlacement,
   sha256Buffer,
 } from "./ai-examiner-checked-copy-state.js";
 import {
@@ -113,7 +114,9 @@ export async function finalizeAIExaminerCheckedCopyIfReady(input: {
           questionKey: row.questionKey,
           content: row.content,
           marks: row.marks,
-          approvalState: row.approvalState,
+          approvalState: row.authorType === AIExaminerAnnotationAuthorType.AI && row.approvalState === AIExaminerAnnotationApprovalState.AI_DRAFT && requiresHumanCheckedCopyPlacement(row.type)
+            ? AIExaminerAnnotationApprovalState.POSITION_REVIEW_REQUIRED
+            : row.approvalState,
           anchor: row.anchor,
         })),
         questions: revision.evaluation.questions.map(question => ({

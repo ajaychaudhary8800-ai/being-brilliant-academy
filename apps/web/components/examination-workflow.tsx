@@ -232,7 +232,7 @@ export function ExaminationWorkflowContent({ teacherView = false }: { teacherVie
                 {exam._count.answerSheets > 0 && <span className="ml-2 text-slate-500">Locked because submissions exist</span>}
               </p>
             )}
-            <p className="text-xs text-slate-500 md:col-span-2">PDF, JPG, JPEG, PNG, DOC or DOCX. Maximum 10 MB. Replacement and removal are blocked after submissions to preserve history.</p>
+            <p className="text-xs text-slate-500 md:col-span-2">PDF, JPG, JPEG, PNG, DOC or DOCX. Maximum 10 MB. For AI Examiner, use PDF with a Responses API provider, or JPG/PNG. Word files are for manual grading only. Replacement and removal are blocked after submissions to preserve history.</p>
           </section>
           <section className="mt-5 rounded-2xl border bg-white p-5">
             <h2 className="text-xl font-bold">Student submissions ({sheets.length})</h2>

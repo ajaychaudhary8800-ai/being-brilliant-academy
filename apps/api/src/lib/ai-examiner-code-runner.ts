@@ -1,5 +1,6 @@
 import { z } from "zod";
 import { env } from "../config.js";
+import { readAIExaminerProviderBody } from "./ai-examiner-engine.js";
 import {
   AI_EXAMINER_CODE_LANGUAGES,
   validateAIExaminerCodeRunnerRequest,
@@ -32,8 +33,16 @@ export class AIExaminerCodeRunnerError extends Error {
   }
 }
 
+export function isSecureCodeRunnerConfiguration(url?: string, token?: string) {
+  if (!url || !token?.trim()) return false;
+  try {
+    const endpoint = new URL(url);
+    return endpoint.protocol === "https:" && !endpoint.username && !endpoint.password && !endpoint.hash;
+  } catch { return false; }
+}
+
 export function aiExaminerCodeRunnerConfigured() {
-  return Boolean(env.AI_EXAMINER_CODE_RUNNER_URL && env.AI_EXAMINER_CODE_RUNNER_TOKEN);
+  return isSecureCodeRunnerConfiguration(env.AI_EXAMINER_CODE_RUNNER_URL, env.AI_EXAMINER_CODE_RUNNER_TOKEN);
 }
 
 export async function runAIExaminerCodeSandbox(request: AIExaminerCodeRunnerRequest): Promise<{
@@ -41,8 +50,8 @@ export async function runAIExaminerCodeSandbox(request: AIExaminerCodeRunnerRequ
   verification: AIExaminerCodeVerification;
 }> {
   const validated = validateAIExaminerCodeRunnerRequest(request);
-  if (!env.AI_EXAMINER_CODE_RUNNER_URL || !env.AI_EXAMINER_CODE_RUNNER_TOKEN) {
-    throw new AIExaminerCodeRunnerError("AI_EXAMINER_CODE_RUNNER_NOT_CONFIGURED", "Isolated code runner is not configured");
+  if (!env.AI_EXAMINER_CODE_RUNNER_URL || !env.AI_EXAMINER_CODE_RUNNER_TOKEN || !aiExaminerCodeRunnerConfigured()) {
+    throw new AIExaminerCodeRunnerError("AI_EXAMINER_CODE_RUNNER_NOT_CONFIGURED", "Isolated code runner requires a secure HTTPS endpoint and authentication");
   }
 
   const controller = new AbortController();
@@ -64,10 +73,17 @@ export async function runAIExaminerCodeSandbox(request: AIExaminerCodeRunnerRequ
         },
       }),
       signal: controller.signal,
+      redirect: "error",
     });
-    const raw = await response.text();
     if (!response.ok) {
-      throw new AIExaminerCodeRunnerError("AI_EXAMINER_CODE_RUNNER_ERROR", `Code runner returned HTTP ${response.status}: ${raw.slice(0, 1000)}`);
+      throw new AIExaminerCodeRunnerError("AI_EXAMINER_CODE_RUNNER_ERROR", `Code runner returned HTTP ${response.status}`);
+    }
+    let raw: string;
+    try {
+      raw = await readAIExaminerProviderBody(response);
+    } catch (error) {
+      if (error instanceof Error && error.name === "AbortError") throw error;
+      throw new AIExaminerCodeRunnerError("AI_EXAMINER_CODE_RUNNER_INVALID_RESPONSE", "Code runner response could not be read within the allowed size");
     }
     let parsed: unknown;
     try {
@@ -89,7 +105,7 @@ export async function runAIExaminerCodeSandbox(request: AIExaminerCodeRunnerRequ
     if (error instanceof Error && error.name === "AbortError") {
       throw new AIExaminerCodeRunnerError("AI_EXAMINER_CODE_RUNNER_TIMEOUT", "Isolated code runner timed out");
     }
-    throw new AIExaminerCodeRunnerError("AI_EXAMINER_CODE_RUNNER_UNAVAILABLE", error instanceof Error ? error.message : "Isolated code runner unavailable");
+    throw new AIExaminerCodeRunnerError("AI_EXAMINER_CODE_RUNNER_UNAVAILABLE", "Isolated code runner unavailable");
   } finally {
     clearTimeout(timeout);
   }

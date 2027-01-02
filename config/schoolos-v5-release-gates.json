@@ -2,7 +2,7 @@
   "schemaVersion": 1,
   "product": "Adhyay SchoolOS",
   "version": "5.0",
-  "releaseCandidateSha": "dd1315f6a0b572019bcb9bf565cf79452c95dd37",
+  "releaseCandidateSha": "7ff227f9413ee349eb711dd36272eeef61e3b6a7",
   "declaredStatus": "HOLD",
   "gates": [
     {
@@ -10,70 +10,70 @@
       "name": "Consolidated V5 branch dependency review and release-candidate commit",
       "status": "PENDING",
       "evidence": [],
-      "nextAction": "OWNER-APPROVED V5 policy code candidate proposed: dd1315f6a0b572019bcb9bf565cf79452c95dd37 (V5 dev-only squash #287) includes disclosed owner-led security and BBA related-party acceptance policy with positive and fail-closed negative regressions; no API/Web/DB/migration/Compose runtime changes from operator-observed staging f736e64b. Review exact source diff, immutable image digest-to-source attestation, and independent contractual audit applicability before accepting the RC. This pin is proposed and not a signed authorization. Do not merge V5 into V4/main or deploy solely because tests pass."
+      "nextAction": "Freeze application candidate 7ff227f9413ee349eb711dd36272eeef61e3b6a7 (#401) on the consolidated staging branch. PR head 2635c1fc6597dd3c34a3d420911b904a858304a1 and squash merge have identical config/test blobs and exactly two changed paths relative to 8d9833452e1875b6f5f724c09477d5ec75e612ef. Owner-reported 30 Dec exact API/Web revision labels, image IDs, and six healthy services accepted (#258 comment 8209559497). Preserve immutable image/build provenance and accountable integration evidence; subsequent manifest-only changes do not replace the application pin."
     },
     {
       "id": "release_candidate_ci",
       "name": "Full build, PostgreSQL regression, container provenance and release-candidate CI",
       "status": "PENDING",
       "evidence": [],
-      "nextAction": "PR #287 exact-head 3af6d1adb91e181c617374fc88bf84a4142aa8cf: isolated V4 upgrade, external V5 QA 4/4, sandbox SUCCESS; CI verify including revised release-policy suite SUCCESS; CI containers was in progress before squash merge. New V5 development exact-source dd1315f6a0b572019bcb9bf565cf79452c95dd37 automatic checks triggered as CI 40927935287, isolated sandbox 40927935255, external staging QA 40927935299, upgrade 40927935264. Review final conclusions and image/source provenance, retain originals, never treat skipped/ongoing jobs as PASS or self-approve Gate 2."
+      "nextAction": "#401 exact PR head 2635c1fc6597dd3c34a3d420911b904a858304a1 CI 52481120367 verify/containers PASS, including core/API/Web builds, PostgreSQL, checked-copy geometry, browser tests, startup and isolated synthetic restore. Three specialized workflows and prior-source startup comparison skipped; document applicability rather than claiming execution. Merge changed-file blob parity and exact deployed API/Web revision checks PASS; isolated image config smoke 20/20 forbidden settings rejected (#258 comment 8209559497). Preserve exact-head artifacts and accountable CI acceptance; verify only remaining applicable checks."
     },
     {
       "id": "staging_migration_restore",
       "name": "Staging upgrade, backup, migration and disaster recovery rehearsal",
       "status": "PENDING",
       "evidence": [],
-      "nextAction": "29 Oct operator recovery PASS: 114/0 migrations, 336 public tables, pg_dump readback and pg_amcheck PASS, zero invalid indexes, empty uploads restored, cleanup YES, total 9.3 seconds. Do not repeat completed restore/download/checksums. Obtain independent acceptance and reconcile nonempty file, Vault/key and external recording recovery scope. See docs/SCHOOLOS_V5_APPROVAL_PACKET_20261029.md. Gate remains PENDING."
+      "nextAction": "Reuse 28 Dec checkpoint 20261228T020001Z local and R2 full-byte parity, isolated PostgreSQL restore (115 applied/0 unresolved migrations; 336 tables), embedded document inventory and referenced recording full readback; no independent recording backup copy. 29 Dec original Vault key encrypted USB local decrypt/readback and payment-key custody evidence retained; independent-device recovery and current Vault-key continuity not retested. Current candidate staging identity/health PASS. Complete actual production data/volume mapping, rollback compatibility and retrieval-to-execution disposition, fresh production checkpoint, Redis scope and RPO/RTO acceptance; retain all original evidence."
     },
     {
       "id": "subscription_payment_qa",
       "name": "Verified signed-quote subscription and Razorpay TEST payment lifecycle",
       "status": "PENDING",
       "evidence": [],
-      "nextAction": "Synthetic exact-f736e64b HTTP/DB checks executed successfully for contracted checkout, tenant isolation, forged/unsigned webhook rejection, concurrent/idempotent capture, failed-payment handling, refund linkage/replay/over-refund and risk holds. Owner separately reports real Razorpay TEST/reconciliation completed. Retrieve that existing provider transaction-to-contract/ledger artifact set and finance acceptance; synthetic local HMAC is not actual provider delivery. Dispute/renewal scope requires separate artifact mapping. No live collection. See docs/SCHOOLOS_V5_PROVIDER_EVIDENCE_MAP_20261029.md."
+      "nextAction": "Existing institution TEST credential/webhook setup, payment encryption parity and synthetic invoice/payment/refund tests retained. #401 exact deployed-image restricted configuration rejects forbidden payment/provider settings in isolated smoke. For restricted initial core ERP/LMS, keep live collection and automated billing disabled; obtain attributable owner/finance scope disposition and actual restricted-runtime denial acceptance. Actual provider-to-ledger TEST lifecycle required before enabling online collection. No gate waiver by configuration alone."
     },
     {
       "id": "ai_video_provider_qa",
       "name": "Real staging AI Examiner and LiveKit usage, billing, failure and proof reconciliation",
       "status": "PENDING",
       "evidence": [],
-      "nextAction": "Exact-f736e64b sandbox logs prove signed synthetic LiveKit replay/tamper/tenant/reordering, stale review rejection, cutoff selection and provider-disconnect negative QA executed. Owner separately reports classroom/recording/LMS playback; retrieve source/date-attributed provider artifacts. V4 AI QA cannot be called exact-V5 execution; review material deltas. The c8c80151-to-f736e64b delta has no AI/video business-logic or migration changes. Keep paid-video flags OFF; separate disabled monetization acceptance from classroom operation without waiving required gates."
+      "nextAction": "Synthetic V3 digital grading 4/5 and draft PDF accepted; V4 handwritten grading 4/5 with manual repositioning, 0 exceptions and draft PDF visual verification on 28 Dec. Automatic handwritten positioning, final student PDF and benchmark remain unaccepted. Prior LiveKit recording/playback retained. #401 deployed-image config smoke rejects general AI and other forbidden provider settings, accepts ordinary LiveKit configuration; no provider calls or production restricted profile activated. Verify restricted-runtime denial of AI and paid video admission/settlement and record accountable deferred-feature scope; do not claim provider acceptance or waive gate."
     },
     {
       "id": "security_privacy_tenant_qa",
       "name": "Multi-tenant security, authorization, privacy and load testing",
       "status": "PENDING",
       "evidence": [],
-      "nextAction": "29 Oct owner explicitly authorized Ajay Chaudhary as accountable INTERNAL owner-led security reviewer with ChatGPT as advisory assistant and reported broad internal approval. Proposed governance amendment allows disclosed OWNER_LED_AI_ASSISTED review only with actual assessment, contract/law audit-applicability decision and signed human risk-acceptance references; not independent certification. GitHub source confirms API-only protected secret mounts and minimal migration env, existing operator reports non-API credential counts zero and synthetic Vault crypto PASS. Obtain actual scoped privacy/tenant/load acceptance, exact-source image provenance, risk findings/#281 historical exposure disposition; do not fabricate signoffs or rotate keys without evidence."
+      "nextAction": "Retain 13 Dec runtime isolation, #293 credential invalidation and cleanup, 14 Dec owner-led scope and restricted archival retention, prior security regressions, #401 config enforcement CI and deployed-image smoke. Current staging identity PASS; no production profile activation. Obtain accountable current-candidate runtime isolation/secret-control delta and restricted original assessment, audit-applicability/residual-risk decision and tenant/privacy/load evidence. Owner-led review is not independent certification."
     },
     {
       "id": "customer_uat",
       "name": "Signed realistic customer UAT and operational onboarding",
       "status": "PENDING",
       "evidence": [],
-      "nextAction": "Owner explicitly selected Being Brilliant Academy (BBA) and confirmed Ajay Chaudhary authorized institutional signatory; owner-associated BBA is OWNER_OPERATED_RELATED_PARTY, NOT INDEPENDENT_EXTERNAL. Proposed updated paid-release validator will accept related-party UAT only with truthful relationship disclosure, real BBA tenant + witnessed scenario matrix, dated actual signature and signed conflict/independence waiver references. QA fixture schoolos-qa-coaching is NOT BBA. Owner management approval alone is not observed BBA UAT. Require all other commercial gates; no paid video/money movement."
+      "nextAction": "Reuse BBA 13 Dec authenticated 14-read-plus-unauthenticated-denial/logout acceptance and synthetic role/tenant/attendance integration evidence #368–371. Complete only missing realistic institutional core write/role workflow evidence using authorized synthetic records and cleanup; capture BBA related-party disclosure, observed scenario evidence, signed institutional acceptance and waiver."
     },
     {
       "id": "operational_support",
       "name": "Production operations, monitoring, incident response and recovery",
       "status": "PENDING",
       "evidence": [],
-      "nextAction": "Owner reported Ajay Chaudhary APPROVED internal operations/security responsibilities. Existing 114-migration offsite restore, Telegram backup-monitor receipt and active off-host HetrixTools readiness may be reused. Record named backup duty owner (none has been identified), authentic incident #240 residual-risk acceptance, non-disruptive failure/recovery alert receipt, worker coverage, nonempty media/Vault recovery applicability and immutable image/rollback original reference. A broad approval does not prove unperformed alert or restore scenarios. No redundant green probe reruns."
+      "nextAction": "Reuse retained backup, restore and monitoring proof; owner confirms HetrixTools UP/DOWN notifications and is sole responder with zero added budget. Record actual monitor artifacts if accessible, #240 residual disposition, approved single-operator support limits/escalation, downtime window and recovery/rollback handoff. Do not imply 24/7 human coverage."
     },
     {
       "id": "commercial_legal_finance",
       "name": "Approved service pricing, billable metrics, contract, privacy and tax policy",
       "status": "PENDING",
       "evidence": [],
-      "nextAction": "Owner reported Madhuri Verma APPROVED the assigned internal finance/legal decisions, but original dated decision and signed restricted artifact still need recording. Previously verified staging pricebook Essentials ₹49,900, Growth ₹99,900, Professional ₹149,990 ALIGNED; no reapply. Capture original applicable GST, pilot ₹14,999/60 days, onboarding inclusions/options, privacy/DPA/refund and signed terms decisions and map actual Razorpay TEST source-to-contract/invoice/ledger records. Owner report is not external counsel certification; do not invoice BBA by default or collect live payments."
+      "nextAction": "Retain owner-approved A–G scope, aligned ratebook and Madhuri's owner-reported approval in principle. Restricted initial core scope has no paid video or live online collection. Preserve dated attributable A–E decision records, contract/privacy/tax applicability and explicitly reviewed deferred-provider scope; actual provider-to-ledger finance evidence required before paid provider activation. No repeated policy approval or external sale inferred."
     },
     {
       "id": "production_owner_approval",
       "name": "Final signed owner authorization to promote V5 to production",
       "status": "PENDING",
       "evidence": [],
-      "nextAction": "Owner stated 'consider everything approved' on 29 Oct 2026, recording management approval IN PRINCIPLE for owner-led AI-assisted security and BBA related-party UAT model. This is NOT proof that remaining 9 real test/contract/operational evidence gates are complete. Keep production HOLD until signed attributable SHA-pinned original records for each gate, reviewed image provenance, pnpm v5:release:require-ready PASS, explicit production-specific deployment/rollback GO and controlled cutover. Do NOT promote V5 into frozen V4 main or activate paid services based on blanket declaration."
+      "nextAction": "HOLD: application pin 7ff227f9413ee349eb711dd36272eeef61e3b6a7; current staging identity, six services and isolated deployed-image restricted configuration smoke PASS (#258 comment 8209559497). Complete actual restricted production runtime controls, production mapping/backup/rollback and gates 1–9 attributable evidence. Require unchanged pnpm v5:release:require-ready PASS with ten verified gates and separate explicit written production GO. Do not change frozen V4/main or deploy production without authorization."
     }
   ]
 }

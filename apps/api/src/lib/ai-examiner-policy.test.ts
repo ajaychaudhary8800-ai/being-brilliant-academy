@@ -3,6 +3,8 @@ import test from "node:test";
 import { AIExaminerEvaluationStatus, AIExaminerRubricStatus, ExaminationStatus } from "@prisma/client";
 import { AppError } from "./http.js";
 import {
+  aiExaminerDocumentBlocker,
+  assertAIExaminerDocumentCompatible,
   aiExaminerConfidenceNeedsReview,
   aiExaminerLifecycleBlocker,
   assertAIExaminerEvaluationReady,
@@ -88,4 +90,19 @@ test("AI Examiner oral/practical evidence is immutable after finalized grading",
   expectCode(() => assertAIExaminerEvidenceMutable(new Date("2026-10-31T10:00:00.000Z")), "AI_EXAMINER_EVIDENCE_FINALIZED");
   // No persisted finalizedAt field must never silently mean the sheet is mutable.
   expectCode(() => assertAIExaminerEvidenceMutable(undefined as unknown as Date | null), "AI_EXAMINER_EVIDENCE_FINALIZED");
+});
+
+test("AI document preflight rejects Word and provider-incompatible PDF before queuing", () => {
+  for (const mime of ["application/msword", "application/vnd.openxmlformats-officedocument.wordprocessingml.document", "application/octet-stream"]) {
+    assert.match(aiExaminerDocumentBlocker(mime, "RESPONSES", "Question paper") ?? "", /Convert to PDF/);
+    expectCode(() => assertAIExaminerDocumentCompatible(mime, "RESPONSES", "Question paper"), "AI_EXAMINER_UNSUPPORTED_DOCUMENT");
+  }
+  for (const mime of ["application/pdf", "image/jpeg", "image/png", "image/webp"]) {
+    assert.equal(aiExaminerDocumentBlocker(mime, "RESPONSES", "Answer sheet"), null);
+  }
+  assert.match(aiExaminerDocumentBlocker("application/pdf", "CHAT_COMPLETIONS", "Answer sheet") ?? "", /Responses API/);
+  expectCode(() => assertAIExaminerDocumentCompatible("application/pdf", "CHAT_COMPLETIONS", "Answer sheet"), "AI_EXAMINER_UNSUPPORTED_DOCUMENT");
+  for (const mime of ["image/jpeg", "image/png", "image/webp"]) {
+    assert.equal(aiExaminerDocumentBlocker(mime, "CHAT_COMPLETIONS", "Answer sheet"), null);
+  }
 });

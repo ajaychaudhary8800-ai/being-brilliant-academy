@@ -4,6 +4,7 @@ import { useCallback, useEffect, useMemo, useState } from "react";
 import { CheckCircle2, Download, FileArchive, RefreshCw, ShieldCheck, Upload, XCircle } from "lucide-react";
 import { ProtectedAdminWorkspace } from "../../../components/admin-workspace";
 import { errorMessage, getAccessToken, useAuth } from "../../../components/auth-provider";
+import { commercialEvidenceSignedAt } from "./signed-evidence-date";
 
 const API = process.env.NEXT_PUBLIC_API_URL ?? "http://localhost:4000/api/v1";
 
@@ -90,6 +91,7 @@ export default function Page() {
   const [leads, setLeads] = useState<Lead[]>([]);
   const [documents, setDocuments] = useState<VaultDocument[]>([]);
   const [selectedLeadId, setSelectedLeadId] = useState("");
+  const [documentType, setDocumentType] = useState<string>("SIGNED_ORDER_FORM");
   const [search, setSearch] = useState("");
   const [busy, setBusy] = useState(false);
   const [loading, setLoading] = useState(false);
@@ -143,13 +145,15 @@ export default function Page() {
     setError("");
     setNotice("");
     try {
+      const type = String(data.get("documentType") ?? "");
+      const signedAt = commercialEvidenceSignedAt(type, String(data.get("signedAt") ?? ""));
       await jsonRequest("/platform/commercial-documents", {
         method: "POST",
         body: JSON.stringify({
           leadId,
-          documentType: String(data.get("documentType") ?? ""),
+          documentType: type,
           documentReference: String(data.get("documentReference") ?? ""),
-          signedAt: data.get("signedAt") ? String(data.get("signedAt")) : undefined,
+          signedAt,
           notes: data.get("notes") ? String(data.get("notes")) : undefined,
           fileName: file.name,
           mimeType: "application/pdf",
@@ -157,6 +161,7 @@ export default function Page() {
         }),
       });
       form.reset();
+      setDocumentType("SIGNED_ORDER_FORM");
       setSelectedLeadId(leadId);
       setNotice("Signed document stored in the protected commercial vault.");
       await load();
@@ -254,12 +259,17 @@ export default function Page() {
             </select>
           </label>
           <label className="text-sm font-semibold">Document category
-            <select name="documentType" required defaultValue="SIGNED_ORDER_FORM" className="field mt-1">
+            <select name="documentType" required value={documentType} onChange={event => setDocumentType(event.target.value)} className="field mt-1">
               {documentTypes.map(type => <option key={type} value={type}>{label(type)}</option>)}
             </select>
           </label>
           <Input name="documentReference" labelText="Document reference" placeholder="e.g. GSWS-ORD-2026-001" required/>
-          <Input name="signedAt" type="date" labelText="Signed / issued date"/>
+          {documentType === "SIGNED_ORDER_FORM" ? (
+            <label className="text-sm font-semibold">Signed date and time (UTC)
+              <input key="order-time" name="signedAt" type="datetime-local" step="1" required className="field mt-1" aria-describedby="order-time-help"/>
+              <span id="order-time-help" className="mt-1 block text-xs font-normal text-slate-500">Enter the actual recorded signing time in UTC, not the upload time. India time is UTC+05:30.</span>
+            </label>
+          ) : <Input key="document-date" name="signedAt" type="date" labelText="Signed / issued date"/>}
           <label className="text-sm font-semibold md:col-span-2">Signed PDF<input name="file" type="file" accept="application/pdf,.pdf" required className="field mt-1"/></label>
           <label className="text-sm font-semibold md:col-span-2">Notes<textarea name="notes" maxLength={4000} className="field mt-1 min-h-24" placeholder="Optional execution/evidence note"/></label>
           <button disabled={busy || encryptionReady !== true} className="rounded-xl bg-brand-700 px-5 py-3 font-bold text-white disabled:opacity-50 md:col-span-2">{busy ? "Saving…" : encryptionReady === false ? "Configure encryption key first" : "Store in vault"}</button>
@@ -287,7 +297,7 @@ export default function Page() {
             <tbody>{visibleDocuments.map(document => <tr key={document.id} className="border-t align-top">
               <td className="p-3"><b>{document.lead.organizationName}</b><div className="mt-1 text-xs text-slate-500">{document.linkedOrganizationId ? `Org: ${document.linkedOrganizationId}` : "Awaiting WON organization link"}</div></td>
               <td className="p-3"><b>{label(document.documentType)}</b><div className="mt-1 font-mono text-xs">{document.documentReference}</div>{document.notes && <div className="mt-1 max-w-xs text-xs text-slate-500">{document.notes}</div>}</td>
-              <td className="p-3">{document.signedAt ? new Date(document.signedAt).toLocaleDateString("en-IN") : "—"}<div className="mt-1 text-xs text-slate-500">Uploaded {new Date(document.createdAt).toLocaleString("en-IN")}</div></td>
+              <td className="p-3">{document.signedAt ? (document.documentType === "SIGNED_ORDER_FORM" ? new Date(document.signedAt).toISOString().replace("T", " ").replace(".000Z", " UTC") : new Date(document.signedAt).toLocaleDateString("en-IN")) : "—"}<div className="mt-1 text-xs text-slate-500">Uploaded {new Date(document.createdAt).toLocaleString("en-IN")}</div></td>
               <td className="p-3">{document.fileName}<div className="mt-1 text-xs text-slate-500">{(document.fileSize / 1024).toFixed(0)} KB</div></td>
               <td className="p-3 font-mono text-xs" title={document.contentSha256}>{document.contentSha256.slice(0, 12)}…</td>
               <td className="p-3">

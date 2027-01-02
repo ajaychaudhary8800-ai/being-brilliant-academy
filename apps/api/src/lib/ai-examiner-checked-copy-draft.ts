@@ -1,3 +1,4 @@
+import { measurePdfLines } from "./ai-examiner-measured-pdf.js";
 import {
   AIExaminerCheckedCopyRevisionStatus,
   AIExaminerEvaluationStatus,
@@ -7,6 +8,7 @@ import { AppError } from "./http.js";
 import { systemPrisma } from "./prisma.js";
 import {
   buildAIExaminerCheckedCopyDraft,
+  measuredCheckedCopyPlacements,
   sha256Buffer,
 } from "./ai-examiner-checked-copy-state.js";
 import { inspectAIExaminerCheckedCopySource } from "./ai-examiner-checked-copy.js";
@@ -17,6 +19,7 @@ export async function ensureAIExaminerCheckedCopyDraft(input: {
   evaluationId: string;
   organizationId: string;
   createdById: string;
+  regenerateFromRevisionId?: string;
 }) {
   const evaluation = await systemPrisma.aIExaminerEvaluation.findFirst({
     where: {
@@ -45,6 +48,7 @@ export async function ensureAIExaminerCheckedCopyDraft(input: {
 
   const finalized = evaluation.status === AIExaminerEvaluationStatus.APPROVED;
   const mode: AIExaminerCheckedCopyDraftMode = finalized ? "FINAL" : "SUGGESTED";
+  if (input.regenerateFromRevisionId && !finalized) throw new AppError(409, "AI_CHECKED_COPY_GRADING_INCOMPLETE", "Finalize teacher grading before regenerating a checked copy");
   const questionMarks = evaluation.questions.map(question => finalized ? question.finalMarks : question.suggestedMarks);
   const totalMarks = finalized ? evaluation.answerSheet.marksObtained : evaluation.suggestedMarks;
 
@@ -98,7 +102,7 @@ export async function ensureAIExaminerCheckedCopyDraft(input: {
   const [latestRevision, result] = await Promise.all([
     systemPrisma.aIExaminerCheckedCopyRevision.findFirst({
       where: { checkedCopyId: checkedCopy.id },
-      select: { revision: true },
+      select: { id: true, revision: true, evaluationId: true, status: true, sourceAnswerSheetSha256: true },
       orderBy: { revision: "desc" },
     }),
     systemPrisma.examinationResult.findFirst({
@@ -110,6 +114,9 @@ export async function ensureAIExaminerCheckedCopyDraft(input: {
       select: { id: true },
     }),
   ]);
+  if (input.regenerateFromRevisionId && (!latestRevision || latestRevision.id !== input.regenerateFromRevisionId || latestRevision.evaluationId !== evaluation.id || latestRevision.status !== AIExaminerCheckedCopyRevisionStatus.RENDERED || latestRevision.sourceAnswerSheetSha256 !== sha256Buffer(source.bytes))) {
+    throw new AppError(409, "AI_CHECKED_COPY_REGENERATION_STALE", "Regeneration requires the latest unpublished rendered copy with matching source and evaluation");
+  }
   const resultRevision = result
     ? await systemPrisma.aIExaminerResultRevision.findFirst({
         where: { organizationId: input.organizationId, resultId: result.id },
@@ -133,6 +140,19 @@ export async function ensureAIExaminerCheckedCopyDraft(input: {
     maximumMarks: evaluation.answerSheet.examination.maximumMarks,
     sourcePageCount: inspected.pageCount,
   });
+
+  const lines = await measurePdfLines(source);
+  if (lines.length) {
+    const placements = measuredCheckedCopyPlacements({
+      lines, diagnostics: evaluation.diagnostics, sourcePageCount: inspected.pageCount,
+      annotations: draft.map((row, index) => ({ ...row, id: String(index) })),
+    });
+    for (const placement of placements) {
+      const row = draft[Number(placement.id)]!;
+      row.anchor = placement.anchor;
+      row.approvalState = "POSITION_REVIEW_REQUIRED";
+    }
+  }
 
   const revisionNumber = (latestRevision?.revision ?? 0) + 1;
   try {
@@ -198,7 +218,8 @@ export async function ensureAIExaminerCheckedCopyDraft(input: {
             revision: revisionNumber,
             sourceAnswerSheetSha256: sha256Buffer(source.bytes),
             gradingMode: mode,
-            source: "AUTO_DRAFT_SERVICE",
+            source: input.regenerateFromRevisionId ? "REGENERATE_CHECKED_COPY" : "AUTO_DRAFT_SERVICE",
+            previousRevisionId: input.regenerateFromRevisionId ?? null,
           },
         },
       });
